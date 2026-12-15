@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from PIL import ExifTags, Image, ImageDraw
@@ -23,6 +24,8 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+DATA_VERSION = "v4"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -41,15 +44,61 @@ CONCESSION_INFO = {
     "Moteurs de déforestation": "Agriculture sur brûlis (Sud - axe Kasai) & Makala (Nord - axe Lukénie)",
 }
 
-BOUNDS = {"lat_min": -4.05, "lat_max": -3.25, "lon_min": 19.15, "lon_max": 20.05}
+# Emprise générale de contrôle GPS (Concession 5220 - Isoko)
+BOUNDS = {"lat_min": -4.02, "lat_max": -3.38, "lon_min": 19.38, "lon_max": 19.86}
 
-ACTIVITY_COLORS = {
-    "Boisement ou reboisement à vocation bois-énergie": "#1B5E20",
-    "Pépinière communautaire (Bois-énergie / Agroforesterie)": "#FF6F00",
-    "Agroforesterie": "#0277BD",
-    "Agriculture libre de déforestation": "#F9A825",
-    "Régénération naturelle assistée": "#6A1B9A",
-    "Conservation forestière": "#00695C",
+# Contour approximatif de la Concession 5220 d'après la carte de stratification PDF
+CONCESSION_OUTLINE = [
+    [-3.410, 19.475],
+    [-3.420, 19.560],
+    [-3.410, 19.680],
+    [-3.425, 19.795],
+    [-3.530, 19.835],
+    [-3.680, 19.845],
+    [-3.770, 19.810],
+    [-3.780, 19.650],
+    [-3.820, 19.575],
+    [-3.950, 19.555],
+    [-4.000, 19.530],
+    [-3.975, 19.460],
+    [-3.925, 19.415],
+    [-3.830, 19.440],
+    [-3.760, 19.405],
+    [-3.620, 19.440],
+    [-3.490, 19.460],
+]
+
+ACTIVITY_STYLES = {
+    "Pépinière communautaire (Bois-énergie / Agroforesterie)": {
+        "hex": "#FF6F00",
+        "pin_color": "orange",
+        "icon": "seedling",
+    },
+    "Boisement ou reboisement à vocation bois-énergie": {
+        "hex": "#1B5E20",
+        "pin_color": "darkgreen",
+        "icon": "tree",
+    },
+    "Agroforesterie": {
+        "hex": "#0277BD",
+        "pin_color": "blue",
+        "icon": "leaf",
+    },
+    "Agriculture libre de déforestation": {
+        "hex": "#F9A825",
+        "pin_color": "beige",
+        "icon": "tractor",
+    },
+    "Régénération naturelle assistée": {
+        "hex": "#6A1B9A",
+        "pin_color": "purple",
+        "icon": "spa",
+    },
+    "Conservation forestière": {
+        "hex": "#00695C",
+        "pin_color": "cadetblue",
+        "icon": "shield-alt",
+    },
 }
 
 DEFAULT_ACTIVITIES = [
@@ -58,6 +107,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Agriculture libre de déforestation",
         "Zone": "Sud concession",
         "Villages": "Yuki, Yukikengendu, Yuki Ngolo, Yuki Kangonda",
+        "Date début": "2026-06-15",
         "Superficie cible (ha)": 2000,
         "Superficie validée (ha)": 320,
         "Facteur CO2 (tCO2e/ha/an)": 4.5,
@@ -68,6 +118,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Agroforesterie",
         "Zone": "Sud concession",
         "Villages": "Yuki, Yukikengendu, Yuki Ngolo, Yuki Kangonda",
+        "Date début": "2026-05-10",
         "Superficie cible (ha)": 9000,
         "Superficie validée (ha)": 1150,
         "Facteur CO2 (tCO2e/ha/an)": 8.5,
@@ -78,6 +129,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Agroforesterie",
         "Zone": "Nord concession",
         "Villages": "Oshwe, Iyembe, et ses environs",
+        "Date début": "2026-07-01",
         "Superficie cible (ha)": 2500,
         "Superficie validée (ha)": 400,
         "Facteur CO2 (tCO2e/ha/an)": 8.5,
@@ -88,6 +140,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Agroforesterie",
         "Zone": "Nord concession",
         "Villages": "Isoko, Bindja, Lisala, Nongenzale, Nongempela, Bisenge",
+        "Date début": "2026-07-20",
         "Superficie cible (ha)": 1700,
         "Superficie validée (ha)": 280,
         "Facteur CO2 (tCO2e/ha/an)": 8.5,
@@ -98,6 +151,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Boisement ou reboisement à vocation bois-énergie",
         "Zone": "Nord concession",
         "Villages": "Isoko, Bindja, Lisala, Nongenzale, Nongempela, Bisenge",
+        "Date début": "2026-04-12",
         "Superficie cible (ha)": 2500,
         "Superficie validée (ha)": 450,
         "Facteur CO2 (tCO2e/ha/an)": 14.0,
@@ -108,6 +162,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Boisement ou reboisement à vocation bois-énergie",
         "Zone": "Nord concession",
         "Villages": "Oshwe, Iyembe, et ses environs",
+        "Date début": "2026-04-25",
         "Superficie cible (ha)": 6500,
         "Superficie validée (ha)": 980,
         "Facteur CO2 (tCO2e/ha/an)": 14.0,
@@ -118,6 +173,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Régénération naturelle assistée",
         "Zone": "Sud concession",
         "Villages": "Yuki, Yukikengendu, Yuki Ngolo, Yuki Kangonda",
+        "Date début": "2026-08-05",
         "Superficie cible (ha)": 800,
         "Superficie validée (ha)": 150,
         "Facteur CO2 (tCO2e/ha/an)": 6.0,
@@ -128,6 +184,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Conservation forestière",
         "Zone": "Centre concession",
         "Villages": "Massif forestier central (Batito-Sud)",
+        "Date début": "2026-03-01",
         "Superficie cible (ha)": 0,
         "Superficie validée (ha)": 0,
         "Facteur CO2 (tCO2e/ha/an)": 10.0,
@@ -138,6 +195,7 @@ DEFAULT_ACTIVITIES = [
         "Activité PAY4FOREST": "Régénération naturelle non assistée",
         "Zone": "À définir",
         "Villages": "-",
+        "Date début": "2026-09-01",
         "Superficie cible (ha)": 0,
         "Superficie validée (ha)": 0,
         "Facteur CO2 (tCO2e/ha/an)": 3.5,
@@ -145,132 +203,247 @@ DEFAULT_ACTIVITIES = [
     },
 ]
 
+# Coordonnées calibrées sur la terre ferme à l'intérieur de la Concession 5220 (hors rivière Kasai)
 DEMO_INREACH_POINTS = [
     {
-        "Nom": "Pépinière Communautaire - Oshwe",
+        "Nom": "Pépinière Communautaire — Axe Oshwe / Isoko",
         "Activité": "Pépinière communautaire (Bois-énergie / Agroforesterie)",
         "Zone": "Nord concession",
-        "Type": "Polygone délimité (inReach)",
-        "Latitude": -3.3980,
-        "Longitude": 19.4250,
-        "Surface (ha)": 4.8,
-        "Date": "2026-11-02",
+        "Type": "Polygone + Pin (inReach)",
+        "Latitude": -3.4350,
+        "Longitude": 19.5050,
+        "Surface (ha)": 12.5,
+        "Date": "2026-04-05",
+        "Opérateur": "ONG Forêt Verte Oshwe (Resp. Jean-Paul M.)",
         "Statut": "Validé (Sans double comptage)",
-        "Description": "Périmètre clôturé de la pépinière centrale (capacité : 120 000 plants/an d'Acacia, cacao et espèces locales).",
+        "Description": "Périmètre clôturé en terre ferme près d'Isoko (capacité : 120 000 plants/an d'Acacia auriculiformis, cacao et essences locales).",
         "Coords": [
-            [-3.3955, 19.4220],
-            [-3.3955, 19.4280],
-            [-3.4005, 19.4280],
-            [-3.4005, 19.4220],
+            [-3.4300, 19.4990],
+            [-3.4300, 19.5110],
+            [-3.4400, 19.5110],
+            [-3.4400, 19.4990],
         ],
     },
     {
-        "Nom": "Parcelle Pilote Makala Durable - Isoko Nord",
+        "Nom": "Parcelle Pilote Makala Durable — Isoko / Bindja",
         "Activité": "Boisement ou reboisement à vocation bois-énergie",
         "Zone": "Nord concession",
-        "Type": "Polygone délimité (inReach)",
-        "Latitude": -3.4120,
-        "Longitude": 19.5280,
+        "Type": "Polygone + Pin (inReach)",
+        "Latitude": -3.4520,
+        "Longitude": 19.5620,
         "Surface (ha)": 45.2,
-        "Date": "2026-10-12",
+        "Date": "2026-04-12",
+        "Opérateur": "ONG Forêt Verte Oshwe (Équipe Bindja)",
         "Statut": "Validé (Sans double comptage)",
-        "Description": "Plantation d'espèces à croissance rapide (Acacia auriculiformis) sur terrain dégradé pour substituer le makala issu de la forêt naturelle.",
+        "Description": "Plantation d'Acacia auriculiformis sur zone de savane/culture dégradée (Nord) pour produire du makala durable.",
         "Coords": [
-            [-3.406, 19.520],
-            [-3.406, 19.536],
-            [-3.418, 19.536],
-            [-3.418, 19.520],
+            [-3.4450, 19.5530],
+            [-3.4450, 19.5710],
+            [-3.4590, 19.5710],
+            [-3.4590, 19.5530],
         ],
     },
     {
-        "Nom": "Bloc Agroforesterie Nord - Bindja / Nongenzale",
+        "Nom": "Bloc Bois-Énergie — Secteur Oshwe / Iyembe",
+        "Activité": "Boisement ou reboisement à vocation bois-énergie",
+        "Zone": "Nord concession",
+        "Type": "Polygone + Pin (inReach)",
+        "Latitude": -3.4750,
+        "Longitude": 19.4950,
+        "Surface (ha)": 85.0,
+        "Date": "2026-04-25",
+        "Opérateur": "ONG Action Climat Lukénie",
+        "Statut": "Validé (Sans double comptage)",
+        "Description": "Reboisement bois-énergie en terre ferme (zone dégradée Nord-Ouest) réduisant la pression sur la forêt dense.",
+        "Coords": [
+            [-3.4670, 19.4850],
+            [-3.4670, 19.5050],
+            [-3.4830, 19.5050],
+            [-3.4830, 19.4850],
+        ],
+    },
+    {
+        "Nom": "Bloc Agroforesterie Nord — Nongenzale",
         "Activité": "Agroforesterie",
         "Zone": "Nord concession",
-        "Type": "Polygone délimité (inReach)",
-        "Latitude": -3.4350,
-        "Longitude": 19.6350,
+        "Type": "Polygone + Pin (inReach)",
+        "Latitude": -3.4550,
+        "Longitude": 19.6550,
         "Surface (ha)": 38.5,
-        "Date": "2026-10-25",
+        "Date": "2026-07-20",
+        "Opérateur": "Groupement Familial Nongenzale (Chef B. Ilunga)",
         "Statut": "Validé (Sans double comptage)",
-        "Description": "Association cultures vivrières et arbres fertilitaires/fruitiers gérée par des groupements familiaux locaux.",
+        "Description": "Association cultures vivrières (manioc, arachide) et arbres fertilitaires sur les terres agricoles du Nord-Est.",
         "Coords": [
-            [-3.429, 19.627],
-            [-3.429, 19.643],
-            [-3.441, 19.643],
-            [-3.441, 19.627],
+            [-3.4470, 19.6450],
+            [-3.4470, 19.6650],
+            [-3.4630, 19.6650],
+            [-3.4630, 19.6450],
         ],
     },
     {
-        "Nom": "Bloc Agroforesterie Cacao & Palmier - Yuki Sud",
+        "Nom": "Bloc Agroforesterie Cacao & Palmier — Yuki Sud",
         "Activité": "Agroforesterie",
         "Zone": "Sud concession",
-        "Type": "Polygone délimité (inReach)",
-        "Latitude": -3.9150,
-        "Longitude": 19.4750,
+        "Type": "Polygone + Pin (inReach)",
+        "Latitude": -3.9520,
+        "Longitude": 19.5150,
         "Surface (ha)": 62.8,
-        "Date": "2026-10-18",
+        "Date": "2026-05-10",
+        "Opérateur": "Groupement Familial Yuki (Maman Marie K.)",
         "Statut": "Validé (Sans double comptage)",
-        "Description": "Système agroforestier pérenne (cacao sous ombrage, palmier sélectionné et manioc) stabilisant les revenus agricoles au Sud.",
+        "Description": "Système agroforestier pérenne (cacao sous ombrage, palmier sélectionné et manioc) en terre ferme dans la zone Culture Sud.",
         "Coords": [
-            [-3.908, 19.466],
-            [-3.908, 19.484],
-            [-3.922, 19.484],
-            [-3.922, 19.466],
+            [-3.9440, 19.5050],
+            [-3.9440, 19.5250],
+            [-3.9600, 19.5250],
+            [-3.9600, 19.5050],
         ],
     },
     {
-        "Nom": "Périmètre Agriculture Libre de Déforestation - Yuki",
+        "Nom": "Périmètre Agriculture Libre de Déforestation — Est Yuki",
         "Activité": "Agriculture libre de déforestation",
         "Zone": "Sud concession",
-        "Type": "Polygone délimité (inReach)",
-        "Latitude": -3.9450,
-        "Longitude": 19.4150,
+        "Type": "Polygone + Pin (inReach)",
+        "Latitude": -3.9280,
+        "Longitude": 19.4750,
         "Surface (ha)": 54.0,
-        "Date": "2026-11-05",
+        "Date": "2026-06-15",
+        "Opérateur": "Coopérative Agricole Yuki-Ngolo (Resp. P. Kabongo)",
         "Statut": "Validé (Sans double comptage)",
-        "Description": "Itinéraire technique agricole durable sans brûlis le long de l'axe Kasai, stoppant l'avancée du front agricole.",
+        "Description": "Itinéraire technique agricole durable sans brûlis sur plateau (à l'est de Yuki, hors zone inondable du Kasai).",
         "Coords": [
-            [-3.939, 19.406],
-            [-3.939, 19.424],
-            [-3.951, 19.424],
-            [-3.951, 19.406],
+            [-3.9200, 19.4650],
+            [-3.9200, 19.4850],
+            [-3.9360, 19.4850],
+            [-3.9360, 19.4650],
         ],
     },
     {
-        "Nom": "Zone Régénération Naturelle Assistée (RNA) - Yuki-Kengendu",
+        "Nom": "Zone Régénération Naturelle Assistée (RNA) — Yuki-Kengendu",
         "Activité": "Régénération naturelle assistée",
         "Zone": "Sud concession",
-        "Type": "Polygone délimité (inReach)",
-        "Latitude": -3.8850,
-        "Longitude": 19.5350,
+        "Type": "Polygone + Pin (inReach)",
+        "Latitude": -3.8900,
+        "Longitude": 19.5200,
         "Surface (ha)": 32.4,
-        "Date": "2026-11-08",
+        "Date": "2026-08-05",
+        "Opérateur": "ONG Développement Durable Mai-Ndombe",
         "Statut": "Validé (Sans double comptage)",
-        "Description": "Mise en défens participative et accompagnement de la repousse forestière naturelle sur anciennes jachères.",
+        "Description": "Mise en défens participative en zone de transition forêt secondaire / culture au nord de Yuki-Kengendu.",
         "Coords": [
-            [-3.879, 19.527],
-            [-3.879, 19.543],
-            [-3.891, 19.543],
-            [-3.891, 19.527],
+            [-3.8820, 19.5100],
+            [-3.8820, 19.5300],
+            [-3.8980, 19.5300],
+            [-3.8980, 19.5100],
         ],
     },
     {
-        "Nom": "Noyau de Conservation Forestière - Massif Central",
+        "Nom": "Noyau de Conservation Forestière — Massif Central",
         "Activité": "Conservation forestière",
         "Zone": "Centre concession",
-        "Type": "Polygone de suivi (inReach)",
-        "Latitude": -3.6500,
-        "Longitude": 19.5500,
+        "Type": "Polygone + Pin (inReach)",
+        "Latitude": -3.6400,
+        "Longitude": 19.6100,
         "Surface (ha)": 420.0,
-        "Date": "2026-11-10",
+        "Date": "2026-03-01",
+        "Opérateur": "Équipe Conservation KFBS / Batito-Sud",
         "Statut": "Validé (Zone tampon biodiversité)",
-        "Description": "Forêt dense intacte abritant Bonobos et Éléphants de forêt, protégée par les ceintures agroforestières Nord et Sud.",
+        "Description": "Forêt dense sempervirente intacte au cœur de la concession 5220 (habitat Bonobos et Éléphants de forêt).",
         "Coords": [
-            [-3.625, 19.520],
-            [-3.625, 19.580],
-            [-3.675, 19.580],
-            [-3.675, 19.520],
+            [-3.6100, 19.5750],
+            [-3.6100, 19.6450],
+            [-3.6700, 19.6450],
+            [-3.6700, 19.5750],
         ],
+    },
+]
+
+# Suivi biométrique détaillé par opérateur, espèce et évolution mensuelle
+DEFAULT_BIOMETRIC_TRACKING = [
+    {
+        "Code Parcelle": "ISO-PEP-01",
+        "Activité": "Pépinière communautaire (Bois-énergie / Agroforesterie)",
+        "Zone": "Nord concession",
+        "Opérateur (ONG / Famille)": "ONG Forêt Verte Oshwe — Jean-Paul M.",
+        "Espèce principale": "Acacia auriculiformis (Plants en sachet)",
+        "Date plantation / semis": "2026-04-05",
+        "Hauteur J0 (cm)": 12,
+        "Hauteur M+3 (cm)": 38,
+        "Hauteur M+6 (cm)": 75,
+        "Hauteur M+12 (cm)": 145,
+        "Taux survie (%)": 94,
+        "Observation terrain": "Plants vigoureux prêts pour repiquage en bloc bois-énergie.",
+    },
+    {
+        "Code Parcelle": "ISO-BE-05",
+        "Activité": "Boisement ou reboisement à vocation bois-énergie",
+        "Zone": "Nord concession",
+        "Opérateur (ONG / Famille)": "ONG Forêt Verte Oshwe — Équipe Bindja",
+        "Espèce principale": "Acacia auriculiformis",
+        "Date plantation / semis": "2026-04-12",
+        "Hauteur J0 (cm)": 35,
+        "Hauteur M+3 (cm)": 95,
+        "Hauteur M+6 (cm)": 185,
+        "Hauteur M+12 (cm)": 340,
+        "Taux survie (%)": 91,
+        "Observation terrain": "Croissance rapide confirmée sur sol sablonneux dégradé (Isoko).",
+    },
+    {
+        "Code Parcelle": "ISO-AGF-02",
+        "Activité": "Agroforesterie",
+        "Zone": "Sud concession",
+        "Opérateur (ONG / Famille)": "Groupement Familial Yuki — Maman Marie K.",
+        "Espèce principale": "Theobroma cacao (Cacao) + Ombrage Inga",
+        "Date plantation / semis": "2026-05-10",
+        "Hauteur J0 (cm)": 40,
+        "Hauteur M+3 (cm)": 65,
+        "Hauteur M+6 (cm)": 110,
+        "Hauteur M+12 (cm)": 175,
+        "Taux survie (%)": 89,
+        "Observation terrain": "Association réussie avec manioc en première année.",
+    },
+    {
+        "Code Parcelle": "ISO-AGF-04",
+        "Activité": "Agroforesterie",
+        "Zone": "Nord concession",
+        "Opérateur (ONG / Famille)": "Groupement Familial Nongenzale — B. Ilunga",
+        "Espèce principale": "Elaeis guineensis (Palmier sélectionné) + Arachide",
+        "Date plantation / semis": "2026-07-20",
+        "Hauteur J0 (cm)": 55,
+        "Hauteur M+3 (cm)": 82,
+        "Hauteur M+6 (cm)": 125,
+        "Hauteur M+12 (cm)": 210,
+        "Taux survie (%)": 93,
+        "Observation terrain": "Bon enracinement ; entretien mécanique sans brûlis.",
+    },
+    {
+        "Code Parcelle": "ISO-AGR-01",
+        "Activité": "Agriculture libre de déforestation",
+        "Zone": "Sud concession",
+        "Opérateur (ONG / Famille)": "Coopérative Yuki-Ngolo — P. Kabongo",
+        "Espèce principale": "Manioc amélioré + Haies vives Leucaena",
+        "Date plantation / semis": "2026-06-15",
+        "Hauteur J0 (cm)": 20,
+        "Hauteur M+3 (cm)": 78,
+        "Hauteur M+6 (cm)": 150,
+        "Hauteur M+12 (cm)": 220,
+        "Taux survie (%)": 96,
+        "Observation terrain": "Rendement manioc +35% sans défrichement de forêt primaire.",
+    },
+    {
+        "Code Parcelle": "ISO-RNA-07",
+        "Activité": "Régénération naturelle assistée",
+        "Zone": "Sud concession",
+        "Opérateur (ONG / Famille)": "ONG Développement Durable Mai-Ndombe",
+        "Espèce principale": "Millettia laurentii (Wenge) & Musanga (Repousse)",
+        "Date plantation / semis": "2026-08-05",
+        "Hauteur J0 (cm)": 45,
+        "Hauteur M+3 (cm)": 88,
+        "Hauteur M+6 (cm)": 140,
+        "Hauteur M+12 (cm)": 245,
+        "Taux survie (%)": 88,
+        "Observation terrain": "Dégagement des lianes effectué ; protection anti-feux active.",
     },
 ]
 
@@ -304,7 +477,6 @@ GOVERNANCE_DATA = [
 # ==============================================================================
 @st.cache_data
 def generate_demo_photo_bytes(title, subtitle, gps_text, date_text, theme="nursery"):
-    """Génère une image de démonstration réaliste avec bandeau GPS/EXIF intégré."""
     w, h = 640, 400
     img = Image.new("RGB", (w, h), color=(30, 60, 40))
     draw = ImageDraw.Draw(img)
@@ -364,82 +536,99 @@ def bytes_to_b64(img_bytes):
     return base64.b64encode(img_bytes).decode("utf-8")
 
 
+def gmaps_link(lat, lon):
+    if lat is None or lon is None:
+        return ""
+    return f"https://www.google.com/maps?q={lat},{lon}"
+
+
 # ==============================================================================
-# INITIALISATION DE LA SESSION (SANDBOX ISOLÉE PAR INVESTISSEUR)
+# INITIALISATION DE LA SESSION (AUTO-REFRESH SI VERSION MISE À JOUR)
 # ==============================================================================
 def init_session():
-    if "current_page" not in st.session_state:
-        st.session_state.current_page = "dashboard"
-    if "activities_df" not in st.session_state:
+    if st.session_state.get("data_version") != DATA_VERSION:
+        st.session_state.data_version = DATA_VERSION
+        st.session_state.current_page = st.session_state.get("current_page", "dashboard")
         st.session_state.activities_df = pd.DataFrame(DEFAULT_ACTIVITIES)
-    if "inreach_records" not in st.session_state:
         st.session_state.inreach_records = list(DEMO_INREACH_POINTS)
-    if "photo_records" not in st.session_state:
+        st.session_state.biometric_df = pd.DataFrame(DEFAULT_BIOMETRIC_TRACKING)
         st.session_state.photo_records = [
             {
                 "Fichier": "demo_pepiniere_oshwe.jpg",
-                "Activité": "Boisement ou reboisement à vocation bois-énergie",
-                "Latitude": -3.3982,
-                "Longitude": 19.4252,
-                "Date EXIF": "2026-11-02 08:55:14",
+                "Activité": "Pépinière communautaire (Bois-énergie / Agroforesterie)",
+                "Opérateur": "ONG Forêt Verte Oshwe — Jean-Paul M.",
+                "Espèce": "Acacia auriculiformis (H: 38 cm à M+3)",
+                "Latitude": -3.4335,
+                "Longitude": 19.5080,
+                "Date EXIF": "2026-07-05 08:55:14",
                 "Appareil": "Samsung Galaxy XCover6 Pro (Démo)",
                 "Statut": "Preuve Géolocalisée Validée",
-                "Commentaire": "Pépinière communautaire d'Oshwe : 120 000 plants d'Acacia prêts pour la campagne.",
+                "Commentaire": "Pépinière communautaire (terre ferme) : 120 000 plants prêts.",
+                "Lien Carte": gmaps_link(-3.4335, 19.5080),
                 "ImageBytes": generate_demo_photo_bytes(
-                    "PEPINIERE OSHWE (NORD)",
-                    "Plants d'Acacia - Programme Bois-Energie",
-                    "-3.3982, 19.4252",
-                    "2026-11-02 08:55",
+                    "PEPINIERE OSHWE / ISOKO (NORD)",
+                    "Operateur: Jean-Paul M. | Acacia (38 cm)",
+                    "-3.4335, 19.5080",
+                    "2026-07-05 08:55",
                     "nursery",
                 ),
             },
             {
                 "Fichier": "demo_cacao_yuki.jpg",
                 "Activité": "Agroforesterie",
-                "Latitude": -3.9148,
-                "Longitude": 19.4755,
-                "Date EXIF": "2026-10-18 14:15:33",
+                "Opérateur": "Groupement Familial Yuki — Maman Marie K.",
+                "Espèce": "Theobroma cacao (H: 110 cm à M+6)",
+                "Latitude": -3.9500,
+                "Longitude": 19.5180,
+                "Date EXIF": "2026-11-10 14:15:33",
                 "Appareil": "Android Rugged Field (Démo)",
                 "Statut": "Preuve Géolocalisée Validée",
-                "Commentaire": "Parcelle agroforestière associée manioc-cacao sous ombrage (Sud).",
+                "Commentaire": "Parcelle agroforestière manioc-cacao sous ombrage (Sud).",
+                "Lien Carte": gmaps_link(-3.9500, 19.5180),
                 "ImageBytes": generate_demo_photo_bytes(
                     "AGROFORESTERIE YUKI (SUD)",
-                    "Association Cacao, Palmier & Manioc",
-                    "-3.9148, 19.4755",
-                    "2026-10-18 14:15",
+                    "Operateur: Maman Marie K. | Cacao (110 cm)",
+                    "-3.9500, 19.5180",
+                    "2026-11-10 14:15",
                     "agro",
                 ),
             },
             {
                 "Fichier": "demo_agri_durable_yuki.jpg",
                 "Activité": "Agriculture libre de déforestation",
-                "Latitude": -3.9445,
-                "Longitude": 19.4152,
-                "Date EXIF": "2026-11-05 10:22:08",
+                "Opérateur": "Coopérative Yuki-Ngolo — P. Kabongo",
+                "Espèce": "Manioc + Leucaena (H: 150 cm à M+6)",
+                "Latitude": -3.9260,
+                "Longitude": 19.4780,
+                "Date EXIF": "2026-12-01 10:22:08",
                 "Appareil": "Samsung Galaxy A55 (Démo)",
                 "Statut": "Preuve Géolocalisée Validée",
-                "Commentaire": "Culture stabilisée sans brûlis sur l'axe Kasai (Yuki).",
+                "Commentaire": "Culture stabilisée sans brûlis sur plateau (Est Yuki).",
+                "Lien Carte": gmaps_link(-3.9260, 19.4780),
                 "ImageBytes": generate_demo_photo_bytes(
                     "AGRICULTURE SANS BRULIS (SUD)",
-                    "Itineraire technique durable - Axe Kasai",
-                    "-3.9445, 19.4152",
-                    "2026-11-05 10:22",
+                    "Operateur: P. Kabongo | Manioc + Haies vives",
+                    "-3.9260, 19.4780",
+                    "2026-12-01 10:22",
                     "agri",
                 ),
             },
             {
                 "Fichier": "demo_rna_yuki_kengendu.jpg",
                 "Activité": "Régénération naturelle assistée",
-                "Latitude": -3.8848,
-                "Longitude": 19.5351,
+                "Opérateur": "ONG Développement Durable Mai-Ndombe",
+                "Espèce": "Millettia laurentii / Wenge (H: 88 cm à M+3)",
+                "Latitude": -3.8880,
+                "Longitude": 19.5230,
                 "Date EXIF": "2026-11-08 15:40:19",
                 "Appareil": "Xiaomi Redmi Note 13 (Démo)",
                 "Statut": "Preuve Géolocalisée Validée",
                 "Commentaire": "Suivi de la repousse forestière naturelle à Yuki-Kengendu.",
+                "Lien Carte": gmaps_link(-3.8880, 19.5230),
                 "ImageBytes": generate_demo_photo_bytes(
                     "REGENERATION NATURELLE (RNA)",
-                    "Mise en defens et suivi de repousse",
-                    "-3.8848, 19.5351",
+                    "Operateur: ONG Mai-Ndombe | Wenge (88 cm)",
+                    "-3.8880, 19.5230",
                     "2026-11-08 15:40",
                     "rna",
                 ),
@@ -533,8 +722,15 @@ def parse_inreach_file(uploaded_file):
     return coords
 
 
-def style_worksheet(ws, title_text, header_color="1B5E20", add_totals=False, numeric_cols=None):
-    """Applique un formatage professionnel complet (couleurs, bordures, wrap text, largeurs auto)."""
+def style_worksheet(
+    ws,
+    title_text,
+    header_color="1B5E20",
+    add_totals=False,
+    numeric_cols=None,
+    header_notes=None,
+    link_col_name=None,
+):
     ws.insert_rows(1, 2)
     max_col = ws.max_column
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col)
@@ -552,13 +748,29 @@ def style_worksheet(ws, title_text, header_color="1B5E20", add_totals=False, num
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
     header_row = 3
-    ws.row_dimensions[header_row].height = 28
+    ws.row_dimensions[header_row].height = 30
+    link_col_idx = None
+
     for col in range(1, max_col + 1):
         cell = ws.cell(row=header_row, column=col)
+        h_text = str(cell.value or "")
         cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = border
+
+        if link_col_name and h_text == link_col_name:
+            link_col_idx = col
+
+        # Ajout des notes explicatives au survol dans Excel
+        if header_notes:
+            for key_prefix, note_text in header_notes.items():
+                if h_text.startswith(key_prefix):
+                    comment = Comment(note_text, "Projet Isoko Modèle")
+                    comment.width = 340
+                    comment.height = 115
+                    cell.comment = comment
+                    break
 
     data_end_row = ws.max_row
     for row in range(header_row + 1, data_end_row + 1):
@@ -569,7 +781,14 @@ def style_worksheet(ws, title_text, header_color="1B5E20", add_totals=False, num
             cell.border = border
             if row % 2 == 0:
                 cell.fill = zebra_fill
-            if isinstance(cell.value, (int, float)):
+
+            if link_col_idx and col == link_col_idx and cell.value and str(cell.value).startswith("http"):
+                url = str(cell.value)
+                cell.value = "Ouvrir sur la carte (Google Maps)"
+                cell.hyperlink = url
+                cell.font = Font(name="Calibri", size=10, color="0563C1", underline="single")
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            elif isinstance(cell.value, (int, float)):
                 cell.alignment = Alignment(horizontal="right", vertical="center")
                 header_val = str(ws.cell(row=header_row, column=col).value or "")
                 if "USD" in header_val or "$" in header_val:
@@ -606,12 +825,12 @@ def style_worksheet(ws, title_text, header_color="1B5E20", add_totals=False, num
             val = ws.cell(row=row, column=col).value
             if val is not None and not str(val).startswith("="):
                 max_len = max(max_len, len(str(val)))
-        ws.column_dimensions[col_letter].width = min(max(max_len + 4, 14), 48)
+        ws.column_dimensions[col_letter].width = min(max(max_len + 4, 15), 48)
 
     ws.freeze_panes = f"A{header_row + 1}"
 
 
-def build_excel_export(df_act, inreach_list, photo_list, horizon_ans, prix_co2):
+def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, prix_co2):
     output = io.BytesIO()
     df_export = df_act.copy()
     df_export["CO2 annuel cible (tCO2e/an)"] = (
@@ -627,13 +846,43 @@ def build_excel_export(df_act, inreach_list, photo_list, horizon_ans, prix_co2):
     df_inreach = pd.DataFrame(
         [{k: v for k, v in r.items() if k != "Coords"} for r in inreach_list]
     )
+    df_inreach["Lien Carte"] = [gmaps_link(r.get("Latitude"), r.get("Longitude")) for r in inreach_list]
+
     df_photos = pd.DataFrame(
         [{k: v for k, v in p.items() if k != "ImageBytes"} for p in photo_list]
     )
     df_gov = pd.DataFrame(GOVERNANCE_DATA)
 
+    notes_activites = {
+        "Date début": (
+            "Date officielle de lancement opérationnel de l'activité sur la zone concernée.\n"
+            "Sert de référence T0 pour le suivi pluriannuel et les audits MRV."
+        ),
+        "Facteur CO2": (
+            "Taux moyen de séquestration ou d'évitement de carbone (en tonnes de CO2 équivalent "
+            "par hectare et par an), calibré sur les références du Bassin du Congo (REDD+ / Agroforesterie)."
+        ),
+        "Arbres/ha": (
+            "Densité cible moyenne de plantation ou de régénération (nombre d'arbres ou plants par hectare) "
+            "selon l'itinéraire technique retenu."
+        ),
+        "CO2 annuel cible": (
+            "Potentiel annuel d'impact carbone à pleine réalisation :\n"
+            "Formule = Superficie cible (ha) × Facteur CO2 (tCO2e/ha/an)."
+        ),
+        "CO2 cumulé": (
+            f"Volume total de crédits carbone générés sur l'horizon simulé de {horizon_ans} ans :\n"
+            f"Formule = CO2 annuel cible × {horizon_ans} ans."
+        ),
+        "Valeur carbone": (
+            f"Valorisation financière brute estimée sur {horizon_ans} ans au prix indicatif de {prix_co2:.0f} USD/tCO2e :\n"
+            "Formule = CO2 cumulé × Prix unitaire carbone."
+        ),
+    }
+
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         df_export.to_excel(writer, sheet_name="Activites_PAY4FOREST", index=False)
+        bio_df.to_excel(writer, sheet_name="Suivi_Croissance_Terrain", index=False)
         df_inreach.to_excel(writer, sheet_name="Preuves_Garmin_inReach", index=False)
         df_photos.to_excel(writer, sheet_name="Preuves_Photos_EXIF", index=False)
         df_gov.to_excel(writer, sheet_name="Gouvernance_Prerequis", index=False)
@@ -643,7 +892,13 @@ def build_excel_export(df_act, inreach_list, photo_list, horizon_ans, prix_co2):
             "PROJET ISOKO MODÈLE (5220) — SYNTHÈSE DES ACTIVITÉS PAY4FOREST & IMPACT CARBONE",
             header_color="1B5E20",
             add_totals=True,
-            numeric_cols=[5, 6, 9, 10, 11],
+            numeric_cols=[6, 7, 10, 11, 12],
+            header_notes=notes_activites,
+        )
+        style_worksheet(
+            writer.sheets["Suivi_Croissance_Terrain"],
+            "PROJET ISOKO MODÈLE — SUIVI BIOMÉTRIQUE, OPÉRATEURS & ÉVOLUTION MENSUELLE DES PLANTATIONS",
+            header_color="2E7D32",
         )
         style_worksheet(
             writer.sheets["Preuves_Garmin_inReach"],
@@ -651,11 +906,13 @@ def build_excel_export(df_act, inreach_list, photo_list, horizon_ans, prix_co2):
             header_color="0277BD",
             add_totals=True,
             numeric_cols=[7],
+            link_col_name="Lien Carte",
         )
         style_worksheet(
             writer.sheets["Preuves_Photos_EXIF"],
             "PROJET ISOKO MODÈLE — JOURNAL DES PREUVES PHOTOGRAPHIQUES ANDROID (EXIF GPS)",
             header_color="2E7D32",
+            link_col_name="Lien Carte",
         )
         style_worksheet(
             writer.sheets["Gouvernance_Prerequis"],
@@ -679,22 +936,22 @@ MENU_ITEMS = [
     (
         "map",
         "🗺️ Cartographie SIG & Garmin inReach",
-        "Carte interactive satellite avec les limites de la pépinière, les polygones de chaque activité PAY4FOREST et les photos géolocalisées.",
+        "Carte interactive calée sur la Concession 5220 (terre ferme) : limites de la pépinière, blocs PAY4FOREST et photos géolocalisées.",
     ),
     (
         "activities",
-        "📋 Suivi des Activités PAY4FOREST",
-        "Tableau détaillé par village et par zone (Nord/Sud). Modifiez les facteurs CO₂ ou les hectares validés pour simuler des scénarios.",
+        "📋 Activités & Suivi Biométrique",
+        "Ventilation des 25 000 ha avec dates de lancement, suivi par opérateur, espèce, hauteur à J0 et évolution mensuelle (M+3, M+6, M+12).",
     ),
     (
         "field",
         "📸 Collecte Terrain (inReach & Photos)",
-        "Importez des tracés Garmin inReach (.gpx/.kml/.csv) et des photos Android (.jpg) avec extraction automatique des coordonnées GPS EXIF.",
+        "Importez des tracés Garmin inReach (.gpx/.kml/.csv) et des photos Android (.jpg) avec extraction EXIF et lien direct Google Maps.",
     ),
     (
         "governance",
         "📑 Gouvernance (§7.1–§7.4) & Export",
-        "Suivi des prérequis sociaux/fonciers (CLIP, titres coutumiers) et téléchargement du rapport d'audit Excel formaté.",
+        "Suivi des prérequis sociaux/fonciers et téléchargement du rapport Excel avec notes explicatives au survol et liens cliquables.",
     ),
 ]
 
@@ -859,12 +1116,12 @@ if page == "dashboard":
 elif page == "map":
     st.title("Cartographie Interactive — Suivi Spatial & Preuves Terrain")
     st.markdown(
-        "Visualisation complète des **limites de la pépinière d'Oshwe**, de l'ensemble des **blocs d'activités "
-        "PAY4FOREST** (Nord, Centre et Sud) délimités via **Garmin inReach**, ainsi que des **preuves photographiques "
-        "Android géolocalisées** (cliquez sur un polygone ou une caméra pour afficher les détails)."
+        "Contour officiel indicatif de la **Concession 5220 - Isoko** (aligné sur la carte de stratification) "
+        "avec toutes les activités positionnées en **terre ferme** (Partie Nord : 4 748 ha de zones dégradées ; "
+        "Partie Sud : 11 808 ha ; Massif Central : conservation)."
     )
 
-    m = folium.Map(location=[-3.66, 19.50], zoom_start=10, tiles=None)
+    m = folium.Map(location=[-3.68, 19.58], zoom_start=9, tiles=None)
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         attr="Esri Satellite",
@@ -872,28 +1129,39 @@ elif page == "map":
     ).add_to(m)
     folium.TileLayer("OpenStreetMap", name="Carte Routière (OSM)").add_to(m)
 
-    folium.Rectangle(
-        bounds=[[BOUNDS["lat_min"], BOUNDS["lon_min"]], [BOUNDS["lat_max"], BOUNDS["lon_max"]]],
+    # Contour de la Concession 5220 d'après la carte de stratification
+    folium.Polygon(
+        locations=CONCESSION_OUTLINE,
         color="#FF9800",
-        weight=2,
-        fill=False,
-        dash_array="6, 6",
-        tooltip="Emprise indicative Concession 5220 - Isoko (211 283 ha SIG)",
+        weight=3,
+        fill=True,
+        fill_color="#FF9800",
+        fill_opacity=0.05,
+        dash_array="8, 6",
+        tooltip="Limite Concession 5220 - Isoko (211 283 ha SIG / 126 231 ha forêt)",
     ).add_to(m)
 
+    # Polygones + Pins pour CHAQUE activité
     for rec in st.session_state.inreach_records:
-        color = ACTIVITY_COLORS.get(rec["Activité"], "#2E7D32")
+        style = ACTIVITY_STYLES.get(
+            rec["Activité"], {"hex": "#2E7D32", "pin_color": "green", "icon": "leaf"}
+        )
+        color = style["hex"]
         desc = rec.get("Description", "Parcelle géorreferencée via Garmin inReach.")
+        op = rec.get("Opérateur", "Non renseigné")
+        map_url = gmaps_link(rec["Latitude"], rec["Longitude"])
         popup_html = (
-            f"<div style='font-family:sans-serif; width:270px;'>"
+            f"<div style='font-family:sans-serif; width:285px;'>"
             f"<h4 style='margin:0 0 6px 0; color:{color};'>{rec['Nom']}</h4>"
             f"<b>Activité :</b> {rec['Activité']}<br>"
+            f"<b>Opérateur :</b> {op}<br>"
             f"<b>Zone :</b> {rec['Zone']}<br>"
             f"<b>Surface :</b> <span style='color:#1B5E20; font-weight:bold;'>{rec['Surface (ha)']} ha</span><br>"
-            f"<b>Date relevé :</b> {rec['Date']}<br>"
+            f"<b>Date lancement :</b> {rec['Date']}<br>"
             f"<b>Statut :</b> {rec['Statut']}<br>"
             f"<hr style='margin:6px 0;'>"
-            f"<i style='font-size:12px;'>{desc}</i>"
+            f"<i style='font-size:12px;'>{desc}</i><br>"
+            f"<a href='{map_url}' target='_blank' style='font-size:12px;'>📍 Ouvrir dans Google Maps</a>"
             f"</div>"
         )
         if rec["Coords"] and len(rec["Coords"]) >= 3:
@@ -903,54 +1171,58 @@ elif page == "map":
                 weight=3,
                 fill=True,
                 fill_color=color,
-                fill_opacity=0.40,
-                popup=folium.Popup(popup_html, max_width=300),
-                tooltip=f"{rec['Nom']} — {rec['Surface (ha)']} ha ({rec['Activité']})",
-            ).add_to(m)
-        else:
-            folium.Marker(
-                location=[rec["Latitude"], rec["Longitude"]],
-                popup=folium.Popup(popup_html, max_width=300),
-                tooltip=rec["Nom"],
-                icon=folium.Icon(color="green", icon="leaf"),
+                fill_opacity=0.42,
+                popup=folium.Popup(popup_html, max_width=315),
+                tooltip=f"Limites : {rec['Nom']} ({rec['Surface (ha)']} ha)",
             ).add_to(m)
 
+        folium.Marker(
+            location=[rec["Latitude"], rec["Longitude"]],
+            popup=folium.Popup(popup_html, max_width=315),
+            tooltip=f"{rec['Nom']} — {rec['Surface (ha)']} ha",
+            icon=folium.Icon(color=style["pin_color"], icon=style["icon"], prefix="fa"),
+        ).add_to(m)
+
+    # Photos Android géolocalisées avec aperçu image et lien Google Maps
     for ph in st.session_state.photo_records:
         if ph["Latitude"] is not None and ph["Longitude"] is not None:
             img_tag = ""
             if ph.get("ImageBytes"):
                 b64 = bytes_to_b64(ph["ImageBytes"])
                 img_tag = f"<img src='data:image/jpeg;base64,{b64}' style='width:100%; border-radius:6px; margin-bottom:6px;'/>"
+            map_url = ph.get("Lien Carte") or gmaps_link(ph["Latitude"], ph["Longitude"])
             p_html = (
-                f"<div style='font-family:sans-serif; width:260px;'>"
+                f"<div style='font-family:sans-serif; width:265px;'>"
                 f"{img_tag}"
                 f"<b>📸 {ph['Fichier']}</b><br>"
                 f"<b>Activité :</b> {ph['Activité']}<br>"
+                f"<b>Opérateur :</b> {ph.get('Opérateur', '-')}<br>"
+                f"<b>Espèce / Mesure :</b> {ph.get('Espèce', '-')}<br>"
                 f"<b>Date EXIF :</b> {ph['Date EXIF']}<br>"
-                f"<b>Appareil :</b> {ph['Appareil']}<br>"
                 f"<b>Statut :</b> <span style='color:#1B5E20; font-weight:bold;'>{ph['Statut']}</span><br>"
-                f"<i style='font-size:12px;'>{ph['Commentaire']}</i>"
+                f"<a href='{map_url}' target='_blank' style='font-size:12px;'>📍 Voir sur Google Maps</a>"
                 f"</div>"
             )
-            icon_color = "blue" if "Validée" in ph["Statut"] else "red"
+            icon_color = "lightblue" if "Validée" in ph["Statut"] else "red"
             folium.Marker(
                 location=[ph["Latitude"], ph["Longitude"]],
-                popup=folium.Popup(p_html, max_width=290),
+                popup=folium.Popup(p_html, max_width=295),
                 tooltip=f"📸 Preuve photo : {ph['Fichier']}",
-                icon=folium.Icon(color=icon_color, icon="camera"),
+                icon=folium.Icon(color=icon_color, icon="camera", prefix="fa"),
             ).add_to(m)
 
     legend_html = """
-    <div style="position: fixed; bottom: 25px; left: 25px; z-index:9999; background-color: rgba(255,255,255,0.92);
+    <div style="position: fixed; bottom: 25px; left: 25px; z-index:9999; background-color: rgba(255,255,255,0.93);
                 padding: 10px 14px; border-radius: 8px; border: 1px solid #ccc; font-size: 12px; font-family: sans-serif;">
-        <b>Légende des Activités (5220)</b><br>
-        <span style="color:#FF6F00;">■</span> Pépinière communautaire (Oshwe)<br>
+        <b>Légende — Concession 5220 Isoko</b><br>
+        <span style="color:#FF9800;">┄</span> Limite Concession 5220<br>
+        <span style="color:#FF6F00;">■</span> Pépinière communautaire (Nord)<br>
         <span style="color:#1B5E20;">■</span> Boisement / Bois-énergie (Nord)<br>
         <span style="color:#0277BD;">■</span> Agroforesterie (Nord & Sud)<br>
         <span style="color:#F9A825;">■</span> Agriculture libre de déforestation (Sud)<br>
         <span style="color:#6A1B9A;">■</span> Régénération naturelle assistée (Sud)<br>
         <span style="color:#00695C;">■</span> Conservation forestière (Centre)<br>
-        <span style="color:#1976D2;">📷</span> Photo terrain Android (EXIF vérifié)
+        <span style="color:#0288D1;">📷</span> Photo terrain Android (EXIF vérifié)
     </div>
     """
     m.get_root().html.add_child(folium.Element(legend_html))
@@ -967,39 +1239,71 @@ elif page == "map":
 
 
 # ==============================================================================
-# PAGE 3 : SUIVI DES ACTIVITÉS PAY4FOREST
+# PAGE 3 : ACTIVITÉS PAY4FOREST & SUIVI BIOMÉTRIQUE (OPÉRATEURS / CROISSANCE)
 # ==============================================================================
 elif page == "activities":
-    st.title("Suivi des Activités PAY4FOREST — Ventilation par Zone")
-    st.markdown(
-        "Réplication exacte du tableau de ventilation de la Concession 5220 (Total cible : **25 000 ha**, "
-        "dont **13 200 ha au Nord** et **11 800 ha au Sud**). Modifiez les facteurs CO₂ ou les surfaces validées "
-        "ci-dessous pour tester différents scénarios."
+    st.title("Activités PAY4FOREST & Suivi Biométrique Terrain")
+    tab_plan, tab_bio = st.tabs(
+        ["📋 Planification & Surfaces (25 000 ha)", "🌱 Traçabilité Opérateurs & Croissance des Arbres"]
     )
 
-    edited_df = st.data_editor(
-        st.session_state.activities_df,
-        use_container_width=True,
-        num_rows="fixed",
-        disabled=["ID", "Activité PAY4FOREST", "Zone", "Villages"],
-    )
-    if st.button("💾 Appliquer les modifications à la simulation", type="primary"):
-        st.session_state.activities_df = edited_df
-        st.success("Paramètres mis à jour pour votre session de simulation.")
-        st.rerun()
-
-    st.markdown("---")
-    st.subheader("Avancement Terrain par Activité")
-    for _, row in df_act[df_act["Superficie cible (ha)"] > 0].iterrows():
-        pct = min(row["Superficie validée (ha)"] / row["Superficie cible (ha)"], 1.0)
+    with tab_plan:
         st.markdown(
-            f"**{row['ID']} — {row['Activité PAY4FOREST']}** ({row['Zone']} | {row['Villages']})"
+            "Réplication exacte du tableau de ventilation de la Concession 5220 avec **date de démarrage** "
+            "pour chaque bloc. Modifiez les facteurs CO₂ ou les surfaces validées pour simuler vos scénarios."
         )
-        st.progress(
-            pct,
-            text=f"{row['Superficie validée (ha)']:,.0f} ha / {row['Superficie cible (ha)']:,.0f} ha ({pct*100:.1f}%) — "
-            f"Potentiel : {row['CO2 annuel simulé (tCO2e/an)']:,.0f} tCO₂e/an".replace(",", " "),
+        edited_df = st.data_editor(
+            st.session_state.activities_df,
+            use_container_width=True,
+            num_rows="fixed",
+            disabled=["ID", "Activité PAY4FOREST", "Zone", "Villages"],
         )
+        if st.button("💾 Appliquer les modifications à la simulation", type="primary"):
+            st.session_state.activities_df = edited_df
+            st.success("Paramètres mis à jour pour votre session de simulation.")
+            st.rerun()
+
+        st.markdown("---")
+        st.subheader("Avancement Terrain par Activité")
+        for _, row in df_act[df_act["Superficie cible (ha)"] > 0].iterrows():
+            pct = min(row["Superficie validée (ha)"] / row["Superficie cible (ha)"], 1.0)
+            st.markdown(
+                f"**{row['ID']} — {row['Activité PAY4FOREST']}** ({row['Zone']} | Début : `{row['Date début']}`)"
+            )
+            st.progress(
+                pct,
+                text=f"{row['Superficie validée (ha)']:,.0f} ha / {row['Superficie cible (ha)']:,.0f} ha ({pct*100:.1f}%) — "
+                f"Potentiel : {row['CO2 annuel simulé (tCO2e/an)']:,.0f} tCO₂e/an".replace(",", " "),
+            )
+
+    with tab_bio:
+        st.subheader("Suivi Détaillé par Opérateur, Espèce & Évolution Mensuelle")
+        st.markdown(
+            "Chaque parcelle est liée à un **opérateur identifié** (ONG ou groupement familial), "
+            "une **espèce précise**, une **date de plantation (J0)** et des relevés périodiques de hauteur "
+            "(**J0, M+3, M+6, M+12**) permettant aux investisseurs d'auditer la survie réelle des arbres."
+        )
+
+        bio_df = st.session_state.biometric_df
+        st.dataframe(bio_df, use_container_width=True, hide_index=True)
+
+        st.subheader("Courbes de Croissance Mensuelle (Hauteur moyenne en cm)")
+        bio_melt = bio_df.melt(
+            id_vars=["Code Parcelle", "Espèce principale", "Opérateur (ONG / Famille)"],
+            value_vars=["Hauteur J0 (cm)", "Hauteur M+3 (cm)", "Hauteur M+6 (cm)", "Hauteur M+12 (cm)"],
+            var_name="Étape",
+            value_name="Hauteur (cm)",
+        )
+        fig_growth = px.line(
+            bio_melt,
+            x="Étape",
+            y="Hauteur (cm)",
+            color="Code Parcelle",
+            hover_data=["Espèce principale", "Opérateur (ONG / Famille)"],
+            markers=True,
+        )
+        fig_growth.update_layout(height=380)
+        st.plotly_chart(fig_growth, use_container_width=True)
 
 
 # ==============================================================================
@@ -1019,12 +1323,10 @@ elif page == "field":
         )
         col1, col2 = st.columns(2)
         nom_parcelle = col1.text_input("Nom de la parcelle / du bloc", "Nouvelle Parcelle Isoko")
-        act_choice = col2.selectbox(
-            "Activité PAY4FOREST associée",
-            list(ACTIVITY_COLORS.keys()),
-        )
+        act_choice = col2.selectbox("Activité PAY4FOREST associée", list(ACTIVITY_STYLES.keys()))
         zone_choice = col1.selectbox("Zone", ["Nord concession", "Sud concession", "Centre concession"])
-        desc_parcelle = col2.text_input("Explication / Description terrain", "Périmètre relevé au Garmin inReach.")
+        op_parcelle = col2.text_input("Opérateur responsable (ONG / Famille)", "ONG Forêt Verte Oshwe")
+        desc_parcelle = st.text_input("Explication / Description terrain", "Périmètre relevé au Garmin inReach.")
         inreach_file = st.file_uploader("Fichier Garmin inReach", type=["gpx", "kml", "csv"])
 
         if inreach_file is not None:
@@ -1049,11 +1351,12 @@ elif page == "field":
                             "Nom": nom_parcelle,
                             "Activité": act_choice,
                             "Zone": zone_choice,
-                            "Type": "Polygone délimité (inReach)" if len(coords) >= 3 else "Waypoint (inReach)",
+                            "Type": "Polygone + Pin (inReach)" if len(coords) >= 3 else "Waypoint (inReach)",
                             "Latitude": lat_c,
                             "Longitude": lon_c,
                             "Surface (ha)": area_ha,
                             "Date": datetime.now().strftime("%Y-%m-%d"),
+                            "Opérateur": op_parcelle,
                             "Statut": statut,
                             "Description": desc_parcelle,
                             "Coords": coords if len(coords) >= 3 else [],
@@ -1067,15 +1370,17 @@ elif page == "field":
         st.subheader("Importer une photographie terrain (Android avec GPS activé)")
         st.info(
             "Les métadonnées EXIF (Latitude, Longitude, Date, Modèle du téléphone) sont extraites "
-            "automatiquement. Les photos transmises via WhatsApp perdent leurs métadonnées GPS et "
-            "seront signalées comme non vérifiées."
+            "automatiquement et un lien direct vers la carte est généré."
         )
-        p_act = st.selectbox(
+        c_p1, c_p2 = st.columns(2)
+        p_act = c_p1.selectbox(
             "Activité documentée",
             st.session_state.activities_df["Activité PAY4FOREST"].unique(),
             key="photo_act",
         )
-        p_comment = st.text_input("Observation terrain", "Plantation / suivi conforme au protocole.")
+        p_op = c_p2.text_input("Opérateur (ONG / Famille)", "ONG Forêt Verte Oshwe")
+        p_esp = c_p1.text_input("Espèce & Hauteur mesurée", "Acacia auriculiformis (H: 45 cm)")
+        p_comment = c_p2.text_input("Observation terrain", "Plantation / suivi conforme au protocole.")
         photo_file = st.file_uploader("Photo originale (.jpg / .jpeg)", type=["jpg", "jpeg"])
 
         if photo_file is not None:
@@ -1095,11 +1400,13 @@ elif page == "field":
                 statut_ph = "Non vérifiée (GPS EXIF manquant)"
                 col_meta.error(f"❌ {statut_ph}")
 
+            link = gmaps_link(lat, lon)
             col_meta.markdown(
                 f"- **Latitude :** `{lat}`\n"
                 f"- **Longitude :** `{lon}`\n"
                 f"- **Date de prise de vue :** `{date_exif}`\n"
-                f"- **Appareil :** `{device}`"
+                f"- **Appareil :** `{device}`\n"
+                + (f"- **Carte :** [📍 Ouvrir dans Google Maps]({link})" if link else "")
             )
 
             if col_meta.button("📥 Ajouter cette preuve au registre", type="primary"):
@@ -1107,12 +1414,15 @@ elif page == "field":
                     {
                         "Fichier": photo_file.name,
                         "Activité": p_act,
+                        "Opérateur": p_op,
+                        "Espèce": p_esp,
                         "Latitude": lat,
                         "Longitude": lon,
                         "Date EXIF": date_exif,
                         "Appareil": device,
                         "Statut": statut_ph,
                         "Commentaire": p_comment,
+                        "Lien Carte": link,
                         "ImageBytes": img_bytes,
                     }
                 )
@@ -1129,9 +1439,14 @@ elif page == "field":
                         st.image(ph["ImageBytes"], use_container_width=True)
                     st.markdown(f"**{ph['Fichier']}** — *{ph['Activité']}*")
                     st.caption(
-                        f"📍 GPS : `{ph['Latitude']}, {ph['Longitude']}` | 📅 {ph['Date EXIF']} | 📱 {ph['Appareil']}"
+                        f"👤 {ph.get('Opérateur', '-')} | 🌱 {ph.get('Espèce', '-')}\n"
+                        f"📍 GPS : `{ph['Latitude']}, {ph['Longitude']}` | 📅 {ph['Date EXIF']}"
                     )
-                    st.markdown(f"✅ **{ph['Statut']}** — {ph['Commentaire']}")
+                    link = ph.get("Lien Carte") or gmaps_link(ph["Latitude"], ph["Longitude"])
+                    st.markdown(
+                        f"✅ **{ph['Statut']}** — {ph['Commentaire']}"
+                        + (f"  \n[📍 Localiser cette photo sur la carte]({link})" if link else "")
+                    )
 
 
 # ==============================================================================
@@ -1141,7 +1456,8 @@ elif page == "governance":
     st.title("Gouvernance, Conformité & Export Audit Investisseur")
     st.markdown(
         "Suivi des prérequis sociaux et fonciers de la Concession 5220 - Isoko (Groupement Batito-Sud) "
-        "et téléchargement du dossier d'audit Excel formaté."
+        "et téléchargement du dossier d'audit Excel formaté (avec **notes explicatives au survol** "
+        "et **liens cliquables vers la carte**)."
     )
 
     st.subheader("Matrice des Prérequis (§7.1, §7.3, §7.4)")
@@ -1150,14 +1466,16 @@ elif page == "governance":
     st.markdown("---")
     st.subheader("📤 Export du Dossier d'Audit Professionnel (Excel & CSV)")
     st.markdown(
-        "Le fichier Excel généré inclut des **tableaux formatés avec couleurs, bordures, totaux automatiques "
-        "et ajustement complet des colonnes** pour une présentation directe aux investisseurs."
+        "Le classeur Excel comprend **5 onglets formatés** : Activités PAY4FOREST (avec infobulles/notes "
+        "sur chaque colonne de calcul), Suivi Biométrique & Opérateurs, Preuves Garmin inReach (avec liens carte), "
+        "Preuves Photos EXIF (avec liens carte) et Gouvernance."
     )
 
     excel_bytes = build_excel_export(
         st.session_state.activities_df,
         st.session_state.inreach_records,
         st.session_state.photo_records,
+        st.session_state.biometric_df,
         horizon_ans,
         prix_co2,
     )
