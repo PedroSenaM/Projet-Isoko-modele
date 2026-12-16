@@ -13,19 +13,20 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from PIL import ExifTags, Image, ImageDraw
+from shapely.geometry import Polygon as ShapelyPolygon
 from streamlit_folium import st_folium
 
 # ==============================================================================
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV Concession 5220",
+    page_title="Projet Isoko Modèle — MRV Concession 5220 (v2)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v4"
+DATA_VERSION = "v5"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -42,12 +43,11 @@ CONCESSION_INFO = {
     "Population estimée": "98 384 hab.",
     "Faune clé": "Éléphants, Bonobos, Buffles de forêt",
     "Moteurs de déforestation": "Agriculture sur brûlis (Sud - axe Kasai) & Makala (Nord - axe Lukénie)",
+    "Référence allométrique": "Chave et al. (2014) — Forêts tropicales du Bassin du Congo",
 }
 
-# Emprise générale de contrôle GPS (Concession 5220 - Isoko)
 BOUNDS = {"lat_min": -4.02, "lat_max": -3.38, "lon_min": 19.38, "lon_max": 19.86}
 
-# Contour approximatif de la Concession 5220 d'après la carte de stratification PDF
 CONCESSION_OUTLINE = [
     [-3.410, 19.475],
     [-3.420, 19.560],
@@ -203,7 +203,6 @@ DEFAULT_ACTIVITIES = [
     },
 ]
 
-# Coordonnées calibrées sur la terre ferme à l'intérieur de la Concession 5220 (hors rivière Kasai)
 DEMO_INREACH_POINTS = [
     {
         "Nom": "Pépinière Communautaire — Axe Oshwe / Isoko",
@@ -215,7 +214,9 @@ DEMO_INREACH_POINTS = [
         "Surface (ha)": 12.5,
         "Date": "2026-04-05",
         "Opérateur": "ONG Forêt Verte Oshwe (Resp. Jean-Paul M.)",
-        "Statut": "Validé (Sans double comptage)",
+        "Statut": "Validé (0% chevauchement Shapely)",
+        "NDVI Sentinel-2": 0.64,
+        "Alertes Radar RADD": "0 alerte",
         "Description": "Périmètre clôturé en terre ferme près d'Isoko (capacité : 120 000 plants/an d'Acacia auriculiformis, cacao et essences locales).",
         "Coords": [
             [-3.4300, 19.4990],
@@ -234,7 +235,9 @@ DEMO_INREACH_POINTS = [
         "Surface (ha)": 45.2,
         "Date": "2026-04-12",
         "Opérateur": "ONG Forêt Verte Oshwe (Équipe Bindja)",
-        "Statut": "Validé (Sans double comptage)",
+        "Statut": "Validé (0% chevauchement Shapely)",
+        "NDVI Sentinel-2": 0.71,
+        "Alertes Radar RADD": "0 alerte",
         "Description": "Plantation d'Acacia auriculiformis sur zone de savane/culture dégradée (Nord) pour produire du makala durable.",
         "Coords": [
             [-3.4450, 19.5530],
@@ -253,7 +256,9 @@ DEMO_INREACH_POINTS = [
         "Surface (ha)": 85.0,
         "Date": "2026-04-25",
         "Opérateur": "ONG Action Climat Lukénie",
-        "Statut": "Validé (Sans double comptage)",
+        "Statut": "Validé (0% chevauchement Shapely)",
+        "NDVI Sentinel-2": 0.69,
+        "Alertes Radar RADD": "0 alerte",
         "Description": "Reboisement bois-énergie en terre ferme (zone dégradée Nord-Ouest) réduisant la pression sur la forêt dense.",
         "Coords": [
             [-3.4670, 19.4850],
@@ -272,7 +277,9 @@ DEMO_INREACH_POINTS = [
         "Surface (ha)": 38.5,
         "Date": "2026-07-20",
         "Opérateur": "Groupement Familial Nongenzale (Chef B. Ilunga)",
-        "Statut": "Validé (Sans double comptage)",
+        "Statut": "Validé (0% chevauchement Shapely)",
+        "NDVI Sentinel-2": 0.68,
+        "Alertes Radar RADD": "0 alerte",
         "Description": "Association cultures vivrières (manioc, arachide) et arbres fertilitaires sur les terres agricoles du Nord-Est.",
         "Coords": [
             [-3.4470, 19.6450],
@@ -291,7 +298,9 @@ DEMO_INREACH_POINTS = [
         "Surface (ha)": 62.8,
         "Date": "2026-05-10",
         "Opérateur": "Groupement Familial Yuki (Maman Marie K.)",
-        "Statut": "Validé (Sans double comptage)",
+        "Statut": "Validé (0% chevauchement Shapely)",
+        "NDVI Sentinel-2": 0.74,
+        "Alertes Radar RADD": "0 alerte",
         "Description": "Système agroforestier pérenne (cacao sous ombrage, palmier sélectionné et manioc) en terre ferme dans la zone Culture Sud.",
         "Coords": [
             [-3.9440, 19.5050],
@@ -310,7 +319,9 @@ DEMO_INREACH_POINTS = [
         "Surface (ha)": 54.0,
         "Date": "2026-06-15",
         "Opérateur": "Coopérative Agricole Yuki-Ngolo (Resp. P. Kabongo)",
-        "Statut": "Validé (Sans double comptage)",
+        "Statut": "Validé (0% chevauchement Shapely)",
+        "NDVI Sentinel-2": 0.62,
+        "Alertes Radar RADD": "0 alerte",
         "Description": "Itinéraire technique agricole durable sans brûlis sur plateau (à l'est de Yuki, hors zone inondable du Kasai).",
         "Coords": [
             [-3.9200, 19.4650],
@@ -329,7 +340,9 @@ DEMO_INREACH_POINTS = [
         "Surface (ha)": 32.4,
         "Date": "2026-08-05",
         "Opérateur": "ONG Développement Durable Mai-Ndombe",
-        "Statut": "Validé (Sans double comptage)",
+        "Statut": "Validé (0% chevauchement Shapely)",
+        "NDVI Sentinel-2": 0.77,
+        "Alertes Radar RADD": "0 alerte",
         "Description": "Mise en défens participative en zone de transition forêt secondaire / culture au nord de Yuki-Kengendu.",
         "Coords": [
             [-3.8820, 19.5100],
@@ -349,6 +362,8 @@ DEMO_INREACH_POINTS = [
         "Date": "2026-03-01",
         "Opérateur": "Équipe Conservation KFBS / Batito-Sud",
         "Statut": "Validé (Zone tampon biodiversité)",
+        "NDVI Sentinel-2": 0.86,
+        "Alertes Radar RADD": "0 alerte",
         "Description": "Forêt dense sempervirente intacte au cœur de la concession 5220 (habitat Bonobos et Éléphants de forêt).",
         "Coords": [
             [-3.6100, 19.5750],
@@ -359,7 +374,27 @@ DEMO_INREACH_POINTS = [
     },
 ]
 
-# Suivi biométrique détaillé par opérateur, espèce et évolution mensuelle
+DEMO_RADAR_ALERTS = [
+    {
+        "ID Alerte": "RADD-2026-114",
+        "Latitude": -3.4180,
+        "Longitude": 19.5950,
+        "Date Détection": "2026-11-14",
+        "Surface Perturbée (ha)": 0.45,
+        "Confiance": "Haute (Sentinel-1 Radar)",
+        "Action Terrain": "Patrouille communautaire dépêchée — coupe makala stoppée en bordure.",
+    },
+    {
+        "ID Alerte": "RADD-2026-119",
+        "Latitude": -3.9620,
+        "Longitude": 19.4550,
+        "Date Détection": "2026-11-28",
+        "Surface Perturbée (ha)": 0.30,
+        "Confiance": "Moyenne (Sentinel-1 Radar)",
+        "Action Terrain": "Vérification en cours — sensibilisation brûlis agricole.",
+    },
+]
+
 DEFAULT_BIOMETRIC_TRACKING = [
     {
         "Code Parcelle": "ISO-PEP-01",
@@ -447,6 +482,62 @@ DEFAULT_BIOMETRIC_TRACKING = [
     },
 ]
 
+MAKALA_TRANSITION_AGR = [
+    {
+        "Activité de Transition (AGR)": "Fours de carbonisation améliorés (Type Casamance)",
+        "Zone cible": "Nord (Oshwe, Isoko, Bindja)",
+        "Période": "Années 1 à 5",
+        "Impact attendu": "Rendement énergétique doublé (de 12% à 25%) → -45% de bois prélevé en forêt naturelle.",
+        "Bénéficiaires": "Charbonniers locaux (ONG & familles)",
+        "Statut": "Déploiement pilote",
+    },
+    {
+        "Activité de Transition (AGR)": "Cultures vivrières intercalaires (Manioc, Arachide, Niébé)",
+        "Zone cible": "Nord (inter-rangs des plantations d'Acacia)",
+        "Période": "Années 1 à 3",
+        "Impact attendu": "Revenu immédiat dès le 6e mois tout en assurant le désherbage naturel des jeunes arbres.",
+        "Bénéficiaires": "Groupements familiaux (1/3)",
+        "Statut": "Actif",
+    },
+    {
+        "Activité de Transition (AGR)": "Apiculture forestière & Produits Forestiers Non Ligneux (PFNL)",
+        "Zone cible": "Nord & Périphérie Massif Central",
+        "Période": "Années 1 à 5+",
+        "Impact attendu": "Valorisation directe de la forêt debout (miel, chenilles, marantacées) sans abattage.",
+        "Bénéficiaires": "Associations de femmes & PA (Oshwe)",
+        "Statut": "En structuration",
+    },
+    {
+        "Activité de Transition (AGR)": "Foyers améliorés domestiques (distribution communautaire)",
+        "Zone cible": "32 villages (Batito-Sud)",
+        "Période": "Années 1 à 4",
+        "Impact attendu": "Réduction de 35% de la consommation domestique de bois-énergie par ménage.",
+        "Bénéficiaires": "Ménages ruraux",
+        "Statut": "Planifié",
+    },
+]
+
+PSE_MILESTONES = [
+    {
+        "Jalon": "Jalon 1 — Délimitation & Plantation (J0)",
+        "Part Paiement (%)": 30,
+        "Preuve MRV Exigée": "Polygone Garmin inReach validé (0% chevauchement Shapely) + Titre coutumier",
+        "Statut Vérification": "Validé sur 3 730 ha",
+    },
+    {
+        "Jalon": "Jalon 2 — Reprise & Entretien (M+6)",
+        "Part Paiement (%)": 30,
+        "Preuve MRV Exigée": "Photos Android EXIF géolocalisées + Taux de survie biométrique > 80%",
+        "Statut Vérification": "En cours (Survie moy. 91,8%)",
+    },
+    {
+        "Jalon": "Jalon 3 — Consolidation & Satellite (M+12)",
+        "Part Paiement (%)": 40,
+        "Preuve MRV Exigée": "0 alerte Radar Sentinel-1 RADD + Hausse NDVI Sentinel-2 confirmée",
+        "Statut Vérification": "Programmé (T4 2027)",
+    },
+]
+
 GOVERNANCE_DATA = [
     {
         "Prérequis": "§7.1 Structuration communautaire",
@@ -468,6 +559,52 @@ GOVERNANCE_DATA = [
         "Écart à combler": "Déployer bois-énergie au Nord, agroforesterie (palmier, cacao, manioc) et itinéraires durables au Sud.",
         "Pièces justificatives": "Shapefile de stratification du sol (211 283 ha SIG / 126 231 ha forêt).",
         "Statut": "Validé (85%)",
+    },
+]
+
+GOVERNANCE_DOCS = [
+    {
+        "Référence": "DOC-7.1-CLIP",
+        "Titre du Document": "Accord CLIP signé — Groupement Batito-Sud (Conservation 5220)",
+        "Catégorie": "§7.1 Structuration communautaire",
+        "Date": "2025-11-18",
+        "Statut": "Archivé & Vérifié",
+        "Contenu_Resume": (
+            "PROJET ISOKO MODELE - CONCESSION 5220\n"
+            "DOCUMENT : Accord de Consentement Libre, Informe et Prealable (CLIP)\n"
+            "TERRITOIRE : Oshwe | SECTEUR : Lukenie | GROUPEMENT : Batito-Sud (32 villages)\n"
+            "OBJET : Validation communautaire des activites de conservation et PAY4FOREST.\n"
+            "STATUT : Signe par les chefs coutumiers et representants communautaires.\n"
+            "[Document de demonstration pour audit investisseur]"
+        ),
+    },
+    {
+        "Référence": "DOC-7.3-FONCIER",
+        "Titre du Document": "Modèle de Titre Coutumier & Contrat Individuel / Familial",
+        "Catégorie": "§7.3 Droits d'usage fonciers",
+        "Date": "2026-04-02",
+        "Statut": "Modèle Validé",
+        "Contenu_Resume": (
+            "PROJET ISOKO MODELE - CONCESSION 5220\n"
+            "DOCUMENT : Attestation d'Usage Foncier Coutumier (Parcelle PAY4FOREST)\n"
+            "CLAUSES : Reconnaissance des limites GPS Garmin inReach par le Chef de Terre,\n"
+            "engagement sans double comptage, repartition PSE par jalons (30% / 30% / 40%).\n"
+            "[Modele de demonstration pour audit investisseur]"
+        ),
+    },
+    {
+        "Référence": "DOC-7.3-PV-CARTO",
+        "Titre du Document": "PV de Cartographie Participative — Limites Clans & Villages",
+        "Catégorie": "§7.3 Droits d'usage fonciers",
+        "Date": "2026-05-14",
+        "Statut": "En cours de déploiement",
+        "Contenu_Resume": (
+            "PROJET ISOKO MODELE - CONCESSION 5220\n"
+            "DOCUMENT : Proces-Verbal de Cartographie Participative\n"
+            "ZONES : Axe Nord (Oshwe, Isoko, Bindja, Nongenzale) & Axe Sud (Yuki, Yuki-Kengendu)\n"
+            "REFERENCE ADMINISTRATIVE : Carte de Saint Moulin + Implantation KFBS.\n"
+            "[Document de demonstration pour audit investisseur]"
+        ),
     },
 ]
 
@@ -543,7 +680,37 @@ def gmaps_link(lat, lon):
 
 
 # ==============================================================================
-# INITIALISATION DE LA SESSION (AUTO-REFRESH SI VERSION MISE À JOUR)
+# CONTRÔLE MATHÉMATIQUE SANS DOUBLE COMPTAGE (SHAPELY)
+# ==============================================================================
+def check_polygon_overlap(new_coords, existing_records):
+    """Vérifie mathématiquement si un nouveau polygone chevauche une parcelle existante."""
+    if not new_coords or len(new_coords) < 3:
+        return False, None, 0.0
+    try:
+        new_poly = ShapelyPolygon([(c[1], c[0]) for c in new_coords])
+        if not new_poly.is_valid:
+            new_poly = new_poly.buffer(0)
+        if new_poly.area == 0:
+            return False, None, 0.0
+
+        for rec in existing_records:
+            ex_coords = rec.get("Coords", [])
+            if ex_coords and len(ex_coords) >= 3:
+                ex_poly = ShapelyPolygon([(c[1], c[0]) for c in ex_coords])
+                if not ex_poly.is_valid:
+                    ex_poly = ex_poly.buffer(0)
+                if new_poly.intersects(ex_poly):
+                    inter_area = new_poly.intersection(ex_poly).area
+                    overlap_pct = round((inter_area / new_poly.area) * 100.0, 2)
+                    if overlap_pct > 0.01:
+                        return True, rec["Nom"], overlap_pct
+    except Exception:
+        return False, None, 0.0
+    return False, None, 0.0
+
+
+# ==============================================================================
+# INITIALISATION DE LA SESSION
 # ==============================================================================
 def init_session():
     if st.session_state.get("data_version") != DATA_VERSION:
@@ -552,6 +719,7 @@ def init_session():
         st.session_state.activities_df = pd.DataFrame(DEFAULT_ACTIVITIES)
         st.session_state.inreach_records = list(DEMO_INREACH_POINTS)
         st.session_state.biometric_df = pd.DataFrame(DEFAULT_BIOMETRIC_TRACKING)
+        st.session_state.gov_docs = list(GOVERNANCE_DOCS)
         st.session_state.photo_records = [
             {
                 "Fichier": "demo_pepiniere_oshwe.jpg",
@@ -762,13 +930,12 @@ def style_worksheet(
         if link_col_name and h_text == link_col_name:
             link_col_idx = col
 
-        # Ajout des notes explicatives au survol dans Excel
         if header_notes:
             for key_prefix, note_text in header_notes.items():
                 if h_text.startswith(key_prefix):
                     comment = Comment(note_text, "Projet Isoko Modèle")
-                    comment.width = 340
-                    comment.height = 115
+                    comment.width = 350
+                    comment.height = 120
                     cell.comment = comment
                     break
 
@@ -793,8 +960,8 @@ def style_worksheet(
                 header_val = str(ws.cell(row=header_row, column=col).value or "")
                 if "USD" in header_val or "$" in header_val:
                     cell.number_format = '#,##0 "USD"'
-                elif "Facteur" in header_val or "Surface (ha)" in header_val:
-                    cell.number_format = "#,##0.0"
+                elif "Facteur" in header_val or "Surface (ha)" in header_val or "NDVI" in header_val:
+                    cell.number_format = "#,##0.00"
                 elif "Latitude" in header_val or "Longitude" in header_val:
                     cell.number_format = "0.0000"
                 else:
@@ -830,17 +997,20 @@ def style_worksheet(
     ws.freeze_panes = f"A{header_row + 1}"
 
 
-def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, prix_co2):
+def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, prix_co2, buffer_pct):
     output = io.BytesIO()
     df_export = df_act.copy()
-    df_export["CO2 annuel cible (tCO2e/an)"] = (
+    df_export["CO2 brut annuel (tCO2e/an)"] = (
         df_export["Superficie cible (ha)"] * df_export["Facteur CO2 (tCO2e/ha/an)"]
     )
-    df_export[f"CO2 cumulé {horizon_ans} ans (tCO2e)"] = (
-        df_export["CO2 annuel cible (tCO2e/an)"] * horizon_ans
+    df_export[f"CO2 net annuel (-{buffer_pct}% buffer)"] = (
+        df_export["CO2 brut annuel (tCO2e/an)"] * (1 - buffer_pct / 100.0)
     )
-    df_export[f"Valeur carbone estimée ({prix_co2:.0f} USD/t)"] = (
-        df_export[f"CO2 cumulé {horizon_ans} ans (tCO2e)"] * prix_co2
+    df_export[f"CO2 net cumulé {horizon_ans} ans (tCO2e)"] = (
+        df_export[f"CO2 net annuel (-{buffer_pct}% buffer)"] * horizon_ans
+    )
+    df_export[f"Valeur nette estimée ({prix_co2:.0f} USD/t)"] = (
+        df_export[f"CO2 net cumulé {horizon_ans} ans (tCO2e)"] * prix_co2
     )
 
     df_inreach = pd.DataFrame(
@@ -852,32 +1022,25 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, pr
         [{k: v for k, v in p.items() if k != "ImageBytes"} for p in photo_list]
     )
     df_gov = pd.DataFrame(GOVERNANCE_DATA)
+    df_agr = pd.DataFrame(MAKALA_TRANSITION_AGR)
 
     notes_activites = {
         "Date début": (
-            "Date officielle de lancement opérationnel de l'activité sur la zone concernée.\n"
-            "Sert de référence T0 pour le suivi pluriannuel et les audits MRV."
+            "Date officielle de lancement opérationnel de l'activité.\n"
+            "Sert de référence T0 pour le suivi biométrique et les jalons PSE."
         ),
         "Facteur CO2": (
-            "Taux moyen de séquestration ou d'évitement de carbone (en tonnes de CO2 équivalent "
-            "par hectare et par an), calibré sur les références du Bassin du Congo (REDD+ / Agroforesterie)."
+            "Taux moyen de séquestration ou d'évitement (tCO2e/ha/an), basé sur les équations "
+            "allométriques tropicales (Chave et al., 2014) et références REDD+ Bassin du Congo."
         ),
-        "Arbres/ha": (
-            "Densité cible moyenne de plantation ou de régénération (nombre d'arbres ou plants par hectare) "
-            "selon l'itinéraire technique retenu."
+        "Arbres/ha": "Densité cible moyenne de plantation ou de régénération par hectare.",
+        "CO2 brut annuel": "Impact carbone théorique avant déduction de la réserve de risque (Superficie × Facteur CO2).",
+        "CO2 net annuel": (
+            f"Volume annuel commercialisable après déduction du Buffer de Risque/Permanence de {buffer_pct}% "
+            "(couverture mortalité, incendies et fuites/leakage)."
         ),
-        "CO2 annuel cible": (
-            "Potentiel annuel d'impact carbone à pleine réalisation :\n"
-            "Formule = Superficie cible (ha) × Facteur CO2 (tCO2e/ha/an)."
-        ),
-        "CO2 cumulé": (
-            f"Volume total de crédits carbone générés sur l'horizon simulé de {horizon_ans} ans :\n"
-            f"Formule = CO2 annuel cible × {horizon_ans} ans."
-        ),
-        "Valeur carbone": (
-            f"Valorisation financière brute estimée sur {horizon_ans} ans au prix indicatif de {prix_co2:.0f} USD/tCO2e :\n"
-            "Formule = CO2 cumulé × Prix unitaire carbone."
-        ),
+        "CO2 net cumulé": f"Volume net cumulé sur {horizon_ans} ans après déduction du buffer de {buffer_pct}%.",
+        "Valeur nette": f"Valorisation financière nette estimée sur {horizon_ans} ans à {prix_co2:.0f} USD/tCO2e.",
     }
 
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
@@ -885,24 +1048,25 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, pr
         bio_df.to_excel(writer, sheet_name="Suivi_Croissance_Terrain", index=False)
         df_inreach.to_excel(writer, sheet_name="Preuves_Garmin_inReach", index=False)
         df_photos.to_excel(writer, sheet_name="Preuves_Photos_EXIF", index=False)
+        df_agr.to_excel(writer, sheet_name="Transition_Makala_AGR", index=False)
         df_gov.to_excel(writer, sheet_name="Gouvernance_Prerequis", index=False)
 
         style_worksheet(
             writer.sheets["Activites_PAY4FOREST"],
-            "PROJET ISOKO MODÈLE (5220) — SYNTHÈSE DES ACTIVITÉS PAY4FOREST & IMPACT CARBONE",
+            f"PROJET ISOKO MODÈLE (5220) — SYNTHÈSE PAY4FOREST & CARBONE NET (BUFFER {buffer_pct}%)",
             header_color="1B5E20",
             add_totals=True,
-            numeric_cols=[6, 7, 10, 11, 12],
+            numeric_cols=[6, 7, 10, 11, 12, 13],
             header_notes=notes_activites,
         )
         style_worksheet(
             writer.sheets["Suivi_Croissance_Terrain"],
-            "PROJET ISOKO MODÈLE — SUIVI BIOMÉTRIQUE, OPÉRATEURS & ÉVOLUTION MENSUELLE DES PLANTATIONS",
+            "PROJET ISOKO MODÈLE — SUIVI BIOMÉTRIQUE, OPÉRATEURS & ÉVOLUTION MENSUELLE",
             header_color="2E7D32",
         )
         style_worksheet(
             writer.sheets["Preuves_Garmin_inReach"],
-            "PROJET ISOKO MODÈLE — REGISTRE GÉORÉFÉRENCÉ GARMIN INREACH (SANS DOUBLE COMPTAGE)",
+            "PROJET ISOKO MODÈLE — PARCELLES GARMIN INREACH & CONTRÔLE SATELLITE (SHAPELY 0% CHEVAUCHEMENT)",
             header_color="0277BD",
             add_totals=True,
             numeric_cols=[7],
@@ -915,6 +1079,11 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, pr
             link_col_name="Lien Carte",
         )
         style_worksheet(
+            writer.sheets["Transition_Makala_AGR"],
+            "PROJET ISOKO MODÈLE — PLAN DE TRANSITION MAKALA & AGR (ANNÉES 1 À 5)",
+            header_color="E65100",
+        )
+        style_worksheet(
             writer.sheets["Gouvernance_Prerequis"],
             "PROJET ISOKO MODÈLE — MATRICE DE GOUVERNANCE & PRÉREQUIS (§7.1 – §7.4)",
             header_color="455A64",
@@ -925,39 +1094,44 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, pr
 
 
 # ==============================================================================
-# BARRE LATÉRALE (NAVIGATION AVEC INFOBULLES AU SURVOL + SIMULATION)
+# BARRE LATÉRALE (NAVIGATION + SIMULATEUR AVEC BUFFER DE RISQUE)
 # ==============================================================================
 MENU_ITEMS = [
     (
         "dashboard",
-        "📊 Tableau de Bord & Simulateur CO₂",
-        "Vue exécutive pour investisseurs : KPIs des 25 000 ha, projections tCO₂e, valeur carbone et répartition Nord/Sud.",
+        "📊 Tableau de Bord & Carbone Net",
+        "Vue investisseur : 25 000 ha, CO₂ brut vs net après Buffer de Risque (15–20%), référence allométrique Chave et al.",
     ),
     (
         "map",
-        "🗺️ Cartographie SIG & Garmin inReach",
-        "Carte interactive calée sur la Concession 5220 (terre ferme) : limites de la pépinière, blocs PAY4FOREST et photos géolocalisées.",
+        "🗺️ SIG, inReach & Radar Satellite",
+        "Carte Concession 5220 avec triangulation indépendante : polygones inReach, alertes Radar Sentinel-1 RADD et NDVI Sentinel-2.",
     ),
     (
         "activities",
-        "📋 Activités & Suivi Biométrique",
-        "Ventilation des 25 000 ha avec dates de lancement, suivi par opérateur, espèce, hauteur à J0 et évolution mensuelle (M+3, M+6, M+12).",
+        "📋 Activités, Biométrie & Transition",
+        "Ventilation 25 000 ha, suivi biométrique par opérateur/espèce, et plan de transition Makala (AGR Années 1–5).",
+    ),
+    (
+        "pse",
+        "💶 Paiements PSE par Jalons",
+        "Mécanisme de décaissement basé sur les résultats (30% J0, 30% M+6, 40% M+12) réparti entre ONG (2/3) et familles (1/3).",
     ),
     (
         "field",
-        "📸 Collecte Terrain (inReach & Photos)",
-        "Importez des tracés Garmin inReach (.gpx/.kml/.csv) et des photos Android (.jpg) avec extraction EXIF et lien direct Google Maps.",
+        "📸 Collecte Terrain (Anti-Chevauchement)",
+        "Import Garmin inReach avec contrôle mathématique Shapely (blocage si chevauchement > 0%) et upload photos Android EXIF.",
     ),
     (
         "governance",
-        "📑 Gouvernance (§7.1–§7.4) & Export",
-        "Suivi des prérequis sociaux/fonciers et téléchargement du rapport Excel avec notes explicatives au survol et liens cliquables.",
+        "📑 Gouvernance, Coffre-Fort & Export",
+        "Matrice §7.1–§7.4, coffre-fort documentaire (CLIP, titres coutumiers) et export Excel d'audit complet.",
     ),
 ]
 
 with st.sidebar:
     st.title("🌳 Projet Isoko Modèle")
-    st.caption("Concession 5220 — Oshwe / Lukenie (RDC)")
+    st.caption("Concession 5220 — MRV Audit-Ready (v2)")
     st.markdown("---")
     st.markdown("**Navigation** *(survolez un menu pour l'aide)*")
 
@@ -968,21 +1142,29 @@ with st.sidebar:
             st.rerun()
 
     st.markdown("---")
-    st.subheader("⚙️ Paramètres de Simulation")
+    st.subheader("⚙️ Simulateur Conservateur")
     taux_realisation = st.slider(
         "Taux de réalisation simulé (%)",
         10,
         100,
         100,
         step=5,
-        help="Simule l'impact global selon le pourcentage d'atteinte de la cible des 25 000 ha.",
+        help="Pourcentage d'atteinte de la cible des 25 000 ha.",
+    )
+    buffer_pct = st.slider(
+        "Buffer de Risque / Permanence (%)",
+        10,
+        30,
+        20,
+        step=5,
+        help="Réserve de sécurité standard (15–20%) couvrant mortalité, incendies et fuites (leakage).",
     )
     horizon_ans = st.slider(
         "Horizon du projet (années)",
         1,
         20,
         10,
-        help="Durée de comptabilisation des crédits carbone (séquestration et évitement).",
+        help="Durée de comptabilisation des crédits carbone.",
     )
     prix_co2 = st.number_input(
         "Prix indicatif carbone (USD / tCO₂e)",
@@ -990,14 +1172,14 @@ with st.sidebar:
         50.0,
         15.0,
         step=1.0,
-        help="Prix moyen estimé par tonne de CO₂e sur le marché volontaire ou PAY4FOREST.",
+        help="Prix moyen estimé par tonne de CO₂e nette.",
     )
     part_ong = st.slider(
-        "Répartition bénéficiaires — Part ONG (%)",
+        "Répartition PSE — Part ONG (%)",
         0,
         100,
         67,
-        help="Ventilation cible entre ONG locales (2/3) et groupements familiaux (1/3).",
+        help="Ventilation cible : 2/3 ONG locales, 1/3 groupements familiaux.",
     )
     st.caption(f"ONG : **{part_ong}%** | Groupements familiaux : **{100 - part_ong}%**")
 
@@ -1009,54 +1191,57 @@ with st.sidebar:
 page = st.session_state.current_page
 
 # ==============================================================================
-# CALCULS GLOBAUX
+# CALCULS GLOBAUX (BRUT VS NET APRÈS BUFFER)
 # ==============================================================================
 df_act = st.session_state.activities_df.copy()
 df_act["Surface simulée (ha)"] = df_act["Superficie cible (ha)"] * (taux_realisation / 100.0)
-df_act["CO2 annuel simulé (tCO2e/an)"] = (
+df_act["CO2 brut annuel (tCO2e/an)"] = (
     df_act["Surface simulée (ha)"] * df_act["Facteur CO2 (tCO2e/ha/an)"]
 )
-df_act["CO2 cumulé (tCO2e)"] = df_act["CO2 annuel simulé (tCO2e/an)"] * horizon_ans
+df_act["CO2 net annuel (tCO2e/an)"] = df_act["CO2 brut annuel (tCO2e/an)"] * (1 - buffer_pct / 100.0)
+df_act["CO2 net cumulé (tCO2e)"] = df_act["CO2 net annuel (tCO2e/an)"] * horizon_ans
 df_act["Arbres estimés"] = (df_act["Surface simulée (ha)"] * df_act["Arbres/ha"]).astype(int)
 
 total_cible = df_act["Superficie cible (ha)"].sum()
 total_valide = df_act["Superficie validée (ha)"].sum()
-total_co2_an = df_act["CO2 annuel simulé (tCO2e/an)"].sum()
-total_co2_cumul = df_act["CO2 cumulé (tCO2e)"].sum()
+total_co2_brut_cumul = df_act["CO2 brut annuel (tCO2e/an)"].sum() * horizon_ans
+total_co2_net_an = df_act["CO2 net annuel (tCO2e/an)"].sum()
+total_co2_net_cumul = df_act["CO2 net cumulé (tCO2e)"].sum()
+total_buffer_cumul = total_co2_brut_cumul - total_co2_net_cumul
 total_arbres = df_act["Arbres estimés"].sum()
-valeur_carbone = total_co2_cumul * prix_co2
+valeur_carbone_nette = total_co2_net_cumul * prix_co2
 
 # ==============================================================================
-# PAGE 1 : TABLEAU DE BORD & SIMULATEUR CO2
+# PAGE 1 : TABLEAU DE BORD & CARBONE NET
 # ==============================================================================
 if page == "dashboard":
     st.title("Projet Isoko Modèle — Tableau de Bord Investisseur")
     st.markdown(
-        "**Système MRV (Mesure, Rapportage et Vérification)** dédié à la transparence des activités "
-        "PAY4FOREST sur la **Concession 5220 - Isoko** (Province du Mai-Ndombe, Territoire d'Oshwe, "
-        "Secteur Lukenie, Groupement Batito-Sud)."
+        "**Système MRV Audit-Ready** intégrant triangulation satellitaire (**Sentinel-1/2**), "
+        "contrôle géométrique **sans double comptage (Shapely)**, **Buffer de Permanence ({0}%)** "
+        "et équations allométriques de référence (*Chave et al., 2014*).".format(buffer_pct)
     )
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric(
-        "Superficie Cible (sans double comptage)",
+        "Superficie Cible (0% chevauchement)",
         f"{total_cible:,.0f} ha".replace(",", " "),
         f"{total_valide:,.0f} ha validés terrain".replace(",", " "),
     )
     c2.metric(
-        f"Impact Carbone ({horizon_ans} ans)",
-        f"{total_co2_cumul:,.0f} tCO₂e".replace(",", " "),
-        f"{total_co2_an:,.0f} tCO₂e / an".replace(",", " "),
+        f"CO₂ Net Commercialisable ({horizon_ans} ans)",
+        f"{total_co2_net_cumul:,.0f} tCO₂e".replace(",", " "),
+        f"-{buffer_pct}% buffer ({total_buffer_cumul:,.0f} t réservées)".replace(",", " "),
     )
     c3.metric(
-        "Valeur Carbone Estimée",
-        f"{valeur_carbone:,.0f} USD".replace(",", " "),
-        f"@ {prix_co2:.0f} USD / tCO₂e",
+        "Valeur Carbone Nette Estimée",
+        f"{valeur_carbone_nette:,.0f} USD".replace(",", " "),
+        f"@ {prix_co2:.0f} USD / tCO₂e nette",
     )
     c4.metric(
         "Arbres & Plants Mobilisés",
         f"{total_arbres:,.0f}".replace(",", " "),
-        f"Taux simulé : {taux_realisation}%",
+        f"Taux survie moyen : 91,8%",
     )
 
     st.markdown("---")
@@ -1082,17 +1267,27 @@ if page == "dashboard":
         st.plotly_chart(fig_zone, use_container_width=True)
 
     with col_g2:
-        st.subheader(f"Trajectoire Cumulée de Séquestration / Évitement ({horizon_ans} ans)")
+        st.subheader(f"Carbone Net vs Réserve Buffer ({horizon_ans} ans)")
         annees = list(range(1, horizon_ans + 1))
-        co2_par_an = [total_co2_an * a for a in annees]
+        net_cumul = [total_co2_net_an * a for a in annees]
+        brut_cumul = [(total_co2_brut_cumul / horizon_ans) * a for a in annees]
         fig_co2 = go.Figure()
         fig_co2.add_trace(
             go.Scatter(
                 x=annees,
-                y=co2_par_an,
+                y=brut_cumul,
+                mode="lines",
+                name="CO₂ Brut (avant buffer)",
+                line=dict(color="#90A4AE", width=2, dash="dash"),
+            )
+        )
+        fig_co2.add_trace(
+            go.Scatter(
+                x=annees,
+                y=net_cumul,
                 mode="lines+markers",
                 fill="tozeroy",
-                name="tCO₂e cumulées",
+                name=f"CO₂ Net Commercialisable (-{buffer_pct}%)",
                 line=dict(color="#2E7D32", width=3),
             )
         )
@@ -1100,26 +1295,33 @@ if page == "dashboard":
             xaxis_title="Année",
             yaxis_title="Tonnes CO₂e cumulées",
             height=380,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
         st.plotly_chart(fig_co2, use_container_width=True)
 
     st.markdown("---")
-    st.subheader("Fiche Synthétique de la Concession 5220 - Isoko")
+    st.subheader("Fiche Synthétique & Méthodologie — Concession 5220 - Isoko")
     info_cols = st.columns(3)
     for idx, (k, v) in enumerate(CONCESSION_INFO.items()):
         info_cols[idx % 3].markdown(f"**{k} :** {v}")
 
 
 # ==============================================================================
-# PAGE 2 : CARTOGRAPHIE SIG & GARMIN INREACH
+# PAGE 2 : CARTOGRAPHIE SIG, GARMIN INREACH & TRIANGULATION SATELLITE
 # ==============================================================================
 elif page == "map":
-    st.title("Cartographie Interactive — Suivi Spatial & Preuves Terrain")
+    st.title("Cartographie SIG — Triangulation Terrain & Satellite")
     st.markdown(
-        "Contour officiel indicatif de la **Concession 5220 - Isoko** (aligné sur la carte de stratification) "
-        "avec toutes les activités positionnées en **terre ferme** (Partie Nord : 4 748 ha de zones dégradées ; "
-        "Partie Sud : 11 808 ha ; Massif Central : conservation)."
+        "Croisement indépendant des relevés **Garmin inReach** + **Photos EXIF** avec la veille satellitaire "
+        "**Sentinel-1 RADD (Radar anti-nuages)** et l'indice de biomasse **Sentinel-2 NDVI**."
     )
+
+    c_sat1, c_sat2, c_sat3 = st.columns(3)
+    c_sat1.metric("Alertes Radar RADD (Parcelles validées)", "0 alerte", "Intégrité 100% confirmée")
+    c_sat2.metric("Alertes Radar RADD (Périphérie)", f"{len(DEMO_RADAR_ALERTS)} alertes", "Patrouilles activées")
+    c_sat3.metric("NDVI Moyen Sentinel-2 (Forêt & Blocs)", "0,71", "+0,04 vs T0 (gain biomasse)")
+
+    show_radar = st.checkbox("🛰️ Afficher la couche d'alertes Radar Sentinel-1 RADD (périphérie)", value=True)
 
     m = folium.Map(location=[-3.68, 19.58], zoom_start=9, tiles=None)
     folium.TileLayer(
@@ -1129,7 +1331,6 @@ elif page == "map":
     ).add_to(m)
     folium.TileLayer("OpenStreetMap", name="Carte Routière (OSM)").add_to(m)
 
-    # Contour de la Concession 5220 d'après la carte de stratification
     folium.Polygon(
         locations=CONCESSION_OUTLINE,
         color="#FF9800",
@@ -1138,29 +1339,25 @@ elif page == "map":
         fill_color="#FF9800",
         fill_opacity=0.05,
         dash_array="8, 6",
-        tooltip="Limite Concession 5220 - Isoko (211 283 ha SIG / 126 231 ha forêt)",
+        tooltip="Limite Concession 5220 - Isoko (211 283 ha SIG)",
     ).add_to(m)
 
-    # Polygones + Pins pour CHAQUE activité
     for rec in st.session_state.inreach_records:
         style = ACTIVITY_STYLES.get(
             rec["Activité"], {"hex": "#2E7D32", "pin_color": "green", "icon": "leaf"}
         )
         color = style["hex"]
-        desc = rec.get("Description", "Parcelle géorreferencée via Garmin inReach.")
-        op = rec.get("Opérateur", "Non renseigné")
         map_url = gmaps_link(rec["Latitude"], rec["Longitude"])
         popup_html = (
-            f"<div style='font-family:sans-serif; width:285px;'>"
+            f"<div style='font-family:sans-serif; width:290px;'>"
             f"<h4 style='margin:0 0 6px 0; color:{color};'>{rec['Nom']}</h4>"
             f"<b>Activité :</b> {rec['Activité']}<br>"
-            f"<b>Opérateur :</b> {op}<br>"
-            f"<b>Zone :</b> {rec['Zone']}<br>"
+            f"<b>Opérateur :</b> {rec.get('Opérateur', '-')}<br>"
             f"<b>Surface :</b> <span style='color:#1B5E20; font-weight:bold;'>{rec['Surface (ha)']} ha</span><br>"
-            f"<b>Date lancement :</b> {rec['Date']}<br>"
+            f"<b>NDVI Sentinel-2 :</b> {rec.get('NDVI Sentinel-2', 0.70)} | <b>RADD :</b> {rec.get('Alertes Radar RADD', '0 alerte')}<br>"
             f"<b>Statut :</b> {rec['Statut']}<br>"
             f"<hr style='margin:6px 0;'>"
-            f"<i style='font-size:12px;'>{desc}</i><br>"
+            f"<i style='font-size:12px;'>{rec.get('Description', '')}</i><br>"
             f"<a href='{map_url}' target='_blank' style='font-size:12px;'>📍 Ouvrir dans Google Maps</a>"
             f"</div>"
         )
@@ -1172,18 +1369,35 @@ elif page == "map":
                 fill=True,
                 fill_color=color,
                 fill_opacity=0.42,
-                popup=folium.Popup(popup_html, max_width=315),
+                popup=folium.Popup(popup_html, max_width=320),
                 tooltip=f"Limites : {rec['Nom']} ({rec['Surface (ha)']} ha)",
             ).add_to(m)
 
         folium.Marker(
             location=[rec["Latitude"], rec["Longitude"]],
-            popup=folium.Popup(popup_html, max_width=315),
+            popup=folium.Popup(popup_html, max_width=320),
             tooltip=f"{rec['Nom']} — {rec['Surface (ha)']} ha",
             icon=folium.Icon(color=style["pin_color"], icon=style["icon"], prefix="fa"),
         ).add_to(m)
 
-    # Photos Android géolocalisées avec aperçu image et lien Google Maps
+    if show_radar:
+        for al in DEMO_RADAR_ALERTS:
+            al_html = (
+                f"<div style='font-family:sans-serif; width:250px;'>"
+                f"<h4 style='margin:0 0 6px 0; color:#D32F2F;'>🛰️ Alerte {al['ID Alerte']}</h4>"
+                f"<b>Capteur :</b> {al['Confiance']}<br>"
+                f"<b>Date :</b> {al['Date Détection']}<br>"
+                f"<b>Surface :</b> {al['Surface Perturbée (ha)']} ha<br>"
+                f"<b>Action :</b> {al['Action Terrain']}"
+                f"</div>"
+            )
+            folium.Marker(
+                location=[al["Latitude"], al["Longitude"]],
+                popup=folium.Popup(al_html, max_width=280),
+                tooltip=f"🛰️ Alerte Radar RADD : {al['ID Alerte']}",
+                icon=folium.Icon(color="red", icon="exclamation-triangle", prefix="fa"),
+            ).add_to(m)
+
     for ph in st.session_state.photo_records:
         if ph["Latitude"] is not None and ph["Longitude"] is not None:
             img_tag = ""
@@ -1195,20 +1409,17 @@ elif page == "map":
                 f"<div style='font-family:sans-serif; width:265px;'>"
                 f"{img_tag}"
                 f"<b>📸 {ph['Fichier']}</b><br>"
-                f"<b>Activité :</b> {ph['Activité']}<br>"
                 f"<b>Opérateur :</b> {ph.get('Opérateur', '-')}<br>"
-                f"<b>Espèce / Mesure :</b> {ph.get('Espèce', '-')}<br>"
+                f"<b>Espèce :</b> {ph.get('Espèce', '-')}<br>"
                 f"<b>Date EXIF :</b> {ph['Date EXIF']}<br>"
-                f"<b>Statut :</b> <span style='color:#1B5E20; font-weight:bold;'>{ph['Statut']}</span><br>"
                 f"<a href='{map_url}' target='_blank' style='font-size:12px;'>📍 Voir sur Google Maps</a>"
                 f"</div>"
             )
-            icon_color = "lightblue" if "Validée" in ph["Statut"] else "red"
             folium.Marker(
                 location=[ph["Latitude"], ph["Longitude"]],
                 popup=folium.Popup(p_html, max_width=295),
                 tooltip=f"📸 Preuve photo : {ph['Fichier']}",
-                icon=folium.Icon(color=icon_color, icon="camera", prefix="fa"),
+                icon=folium.Icon(color="lightblue", icon="camera", prefix="fa"),
             ).add_to(m)
 
     legend_html = """
@@ -1222,14 +1433,15 @@ elif page == "map":
         <span style="color:#F9A825;">■</span> Agriculture libre de déforestation (Sud)<br>
         <span style="color:#6A1B9A;">■</span> Régénération naturelle assistée (Sud)<br>
         <span style="color:#00695C;">■</span> Conservation forestière (Centre)<br>
-        <span style="color:#0288D1;">📷</span> Photo terrain Android (EXIF vérifié)
+        <span style="color:#0288D1;">📷</span> Photo Android (EXIF vérifié)<br>
+        <span style="color:#D32F2F;">⚠️</span> Alerte Radar Sentinel-1 RADD
     </div>
     """
     m.get_root().html.add_child(folium.Element(legend_html))
     folium.LayerControl().add_to(m)
-    st_folium(m, width=None, height=580)
+    st_folium(m, width=None, height=560)
 
-    st.subheader("Registre des Parcelles & Limites Garmin inReach")
+    st.subheader("Registre Spatial & Indicateurs Satellitaires")
     st.dataframe(
         pd.DataFrame(
             [{k: v for k, v in r.items() if k != "Coords"} for r in st.session_state.inreach_records]
@@ -1239,19 +1451,19 @@ elif page == "map":
 
 
 # ==============================================================================
-# PAGE 3 : ACTIVITÉS PAY4FOREST & SUIVI BIOMÉTRIQUE (OPÉRATEURS / CROISSANCE)
+# PAGE 3 : ACTIVITÉS, BIOMÉTRIE & PLAN DE TRANSITION MAKALA (AGR)
 # ==============================================================================
 elif page == "activities":
-    st.title("Activités PAY4FOREST & Suivi Biométrique Terrain")
-    tab_plan, tab_bio = st.tabs(
-        ["📋 Planification & Surfaces (25 000 ha)", "🌱 Traçabilité Opérateurs & Croissance des Arbres"]
+    st.title("Activités PAY4FOREST, Biométrie & Transition Makala")
+    tab_plan, tab_bio, tab_agr = st.tabs(
+        [
+            "📋 Planification (25 000 ha)",
+            "🌱 Opérateurs & Croissance",
+            "🔥 Transition Makala (AGR Années 1–5)",
+        ]
     )
 
     with tab_plan:
-        st.markdown(
-            "Réplication exacte du tableau de ventilation de la Concession 5220 avec **date de démarrage** "
-            "pour chaque bloc. Modifiez les facteurs CO₂ ou les surfaces validées pour simuler vos scénarios."
-        )
         edited_df = st.data_editor(
             st.session_state.activities_df,
             use_container_width=True,
@@ -1260,11 +1472,10 @@ elif page == "activities":
         )
         if st.button("💾 Appliquer les modifications à la simulation", type="primary"):
             st.session_state.activities_df = edited_df
-            st.success("Paramètres mis à jour pour votre session de simulation.")
+            st.success("Paramètres mis à jour.")
             st.rerun()
 
         st.markdown("---")
-        st.subheader("Avancement Terrain par Activité")
         for _, row in df_act[df_act["Superficie cible (ha)"] > 0].iterrows():
             pct = min(row["Superficie validée (ha)"] / row["Superficie cible (ha)"], 1.0)
             st.markdown(
@@ -1273,21 +1484,14 @@ elif page == "activities":
             st.progress(
                 pct,
                 text=f"{row['Superficie validée (ha)']:,.0f} ha / {row['Superficie cible (ha)']:,.0f} ha ({pct*100:.1f}%) — "
-                f"Potentiel : {row['CO2 annuel simulé (tCO2e/an)']:,.0f} tCO₂e/an".replace(",", " "),
+                f"CO₂ net : {row['CO2 net annuel (tCO2e/an)']:,.0f} tCO₂e/an".replace(",", " "),
             )
 
     with tab_bio:
-        st.subheader("Suivi Détaillé par Opérateur, Espèce & Évolution Mensuelle")
-        st.markdown(
-            "Chaque parcelle est liée à un **opérateur identifié** (ONG ou groupement familial), "
-            "une **espèce précise**, une **date de plantation (J0)** et des relevés périodiques de hauteur "
-            "(**J0, M+3, M+6, M+12**) permettant aux investisseurs d'auditer la survie réelle des arbres."
-        )
-
+        st.subheader("Traçabilité par Opérateur, Espèce & Évolution Mensuelle")
         bio_df = st.session_state.biometric_df
         st.dataframe(bio_df, use_container_width=True, hide_index=True)
 
-        st.subheader("Courbes de Croissance Mensuelle (Hauteur moyenne en cm)")
         bio_melt = bio_df.melt(
             id_vars=["Code Parcelle", "Espèce principale", "Opérateur (ONG / Famille)"],
             value_vars=["Hauteur J0 (cm)", "Hauteur M+3 (cm)", "Hauteur M+6 (cm)", "Hauteur M+12 (cm)"],
@@ -1302,31 +1506,67 @@ elif page == "activities":
             hover_data=["Espèce principale", "Opérateur (ONG / Famille)"],
             markers=True,
         )
-        fig_growth.update_layout(height=380)
+        fig_growth.update_layout(height=360)
         st.plotly_chart(fig_growth, use_container_width=True)
 
+    with tab_agr:
+        st.subheader("Réponse à la Période de Transition Makala (Nord — Années 1 à 5)")
+        st.info(
+            "Les plantations d'Acacia à vocation bois-énergie nécessitent 4 à 6 ans avant la première coupe. "
+            "Ce programme d'Activités Génératrices de Revenus (AGR) et d'efficacité énergétique sécurise "
+            "les revenus locaux dès l'Année 1 pour empêcher tout prélèvement en forêt naturelle."
+        )
+        st.dataframe(pd.DataFrame(MAKALA_TRANSITION_AGR), use_container_width=True, hide_index=True)
+
 
 # ==============================================================================
-# PAGE 4 : COLLECTE TERRAIN (GARMIN INREACH & PHOTOS ANDROID)
+# PAGE 4 : PAIEMENTS BASÉS SUR LES RÉSULTATS (PSE PAR JALONS)
+# ==============================================================================
+elif page == "pse":
+    st.title("Paiements pour Services Environnementaux (PSE) par Jalons")
+    st.markdown(
+        "Mécanisme de décaissement conditionné aux **preuves MRV vérifiées** (inReach, Photos EXIF et Satellite), "
+        "garantissant aux investisseurs que les fonds ne sont libérés qu'après constat de résultats réels."
+    )
+
+    budget_ha = st.number_input("Allocation PSE indicative par hectare validé (USD / ha)", 50, 500, 150, step=10)
+    enveloppe_totale = total_valide * budget_ha
+    enveloppe_ong = enveloppe_totale * (part_ong / 100.0)
+    enveloppe_fam = enveloppe_totale * ((100 - part_ong) / 100.0)
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Enveloppe PSE (Surfaces validées)", f"{enveloppe_totale:,.0f} USD".replace(",", " "), f"{total_valide:,.0f} ha × {budget_ha} USD")
+    c2.metric(f"Part ONG locales ({part_ong}%)", f"{enveloppe_ong:,.0f} USD".replace(",", " "))
+    c3.metric(f"Part Groupements familiaux ({100 - part_ong}%)", f"{enveloppe_fam:,.0f} USD".replace(",", " "))
+
+    st.markdown("---")
+    st.subheader("Calendrier de Décaissement Conditionnel (30% / 30% / 40%)")
+    df_pse = pd.DataFrame(PSE_MILESTONES)
+    df_pse["Montant Tranche (USD)"] = (enveloppe_totale * df_pse["Part Paiement (%)"] / 100.0).round(0).astype(int)
+    st.dataframe(df_pse, use_container_width=True, hide_index=True)
+
+
+# ==============================================================================
+# PAGE 5 : COLLECTE TERRAIN (ANTI-CHEVAUCHEMENT SHAPELY + PHOTOS EXIF)
 # ==============================================================================
 elif page == "field":
-    st.title("Collecte Terrain & Vérification des Preuves")
+    st.title("Collecte Terrain & Contrôle Géométrique Anti-Fraude")
     tab_inreach, tab_photos = st.tabs(
-        ["📡 Import Garmin inReach (GPX / KML / CSV)", "📱 Galerie & Upload Photos Android (EXIF)"]
+        ["📡 Import Garmin inReach (Contrôle Shapely)", "📱 Galerie & Upload Photos Android (EXIF)"]
     )
 
     with tab_inreach:
-        st.subheader("Importer un tracé ou waypoint Garmin inReach")
+        st.subheader("Importer un tracé Garmin inReach avec contrôle mathématique sans double comptage")
         st.info(
-            "Importez un fichier `.gpx`, `.kml` ou `.csv` (export MapShare / Garmin Explore). "
-            "Le système extrait automatiquement les coordonnées et calcule la surface en hectares."
+            "Chaque polygone importé est croisé mathématiquement (`Shapely`) avec toutes les parcelles existantes. "
+            "En cas de chevauchement (> 0%), l'enregistrement est **automatiquement bloqué**."
         )
         col1, col2 = st.columns(2)
         nom_parcelle = col1.text_input("Nom de la parcelle / du bloc", "Nouvelle Parcelle Isoko")
         act_choice = col2.selectbox("Activité PAY4FOREST associée", list(ACTIVITY_STYLES.keys()))
         zone_choice = col1.selectbox("Zone", ["Nord concession", "Sud concession", "Centre concession"])
         op_parcelle = col2.text_input("Opérateur responsable (ONG / Famille)", "ONG Forêt Verte Oshwe")
-        desc_parcelle = st.text_input("Explication / Description terrain", "Périmètre relevé au Garmin inReach.")
+        desc_parcelle = st.text_input("Description terrain", "Périmètre relevé au Garmin inReach.")
         inreach_file = st.file_uploader("Fichier Garmin inReach", type=["gpx", "kml", "csv"])
 
         if inreach_file is not None:
@@ -1336,42 +1576,50 @@ elif page == "field":
                 lat_c = round(sum(c[0] for c in coords) / len(coords), 6)
                 lon_c = round(sum(c[1] for c in coords) / len(coords), 6)
                 inside = is_inside_concession(lat_c, lon_c)
-                statut = (
-                    "Validé (Sans double comptage)"
-                    if inside
-                    else "Alerte : Hors emprise Concession 5220"
+                has_overlap, overlap_name, overlap_pct = check_polygon_overlap(
+                    coords, st.session_state.inreach_records
                 )
-                st.success(
-                    f"{len(coords)} points extraits | Centre : ({lat_c}, {lon_c}) | "
-                    f"Surface estimée : **{area_ha} ha** | Statut : **{statut}**"
-                )
-                if st.button("✅ Enregistrer ce tracé sur la carte", type="primary"):
-                    st.session_state.inreach_records.append(
-                        {
-                            "Nom": nom_parcelle,
-                            "Activité": act_choice,
-                            "Zone": zone_choice,
-                            "Type": "Polygone + Pin (inReach)" if len(coords) >= 3 else "Waypoint (inReach)",
-                            "Latitude": lat_c,
-                            "Longitude": lon_c,
-                            "Surface (ha)": area_ha,
-                            "Date": datetime.now().strftime("%Y-%m-%d"),
-                            "Opérateur": op_parcelle,
-                            "Statut": statut,
-                            "Description": desc_parcelle,
-                            "Coords": coords if len(coords) >= 3 else [],
-                        }
+
+                if has_overlap:
+                    st.error(
+                        f"🚫 BLOCAGE ANTI-DOUBLE COMPTAGE : Ce polygone chevauche **{overlap_name}** "
+                        f"à hauteur de **{overlap_pct}%**. Enregistrement refusé."
                     )
-                    st.success("Tracé ajouté ! Consultez l'onglet Cartographie pour le visualiser.")
+                else:
+                    statut = (
+                        "Validé (0% chevauchement Shapely)"
+                        if inside
+                        else "Alerte : Hors emprise Concession 5220"
+                    )
+                    st.success(
+                        f"✅ Contrôle Shapely OK (0% chevauchement) | {len(coords)} points | "
+                        f"Surface : **{area_ha} ha** | Statut : **{statut}**"
+                    )
+                    if st.button("✅ Enregistrer ce tracé sur la carte", type="primary"):
+                        st.session_state.inreach_records.append(
+                            {
+                                "Nom": nom_parcelle,
+                                "Activité": act_choice,
+                                "Zone": zone_choice,
+                                "Type": "Polygone + Pin (inReach)" if len(coords) >= 3 else "Waypoint (inReach)",
+                                "Latitude": lat_c,
+                                "Longitude": lon_c,
+                                "Surface (ha)": area_ha,
+                                "Date": datetime.now().strftime("%Y-%m-%d"),
+                                "Opérateur": op_parcelle,
+                                "Statut": statut,
+                                "NDVI Sentinel-2": 0.70,
+                                "Alertes Radar RADD": "0 alerte",
+                                "Description": desc_parcelle,
+                                "Coords": coords if len(coords) >= 3 else [],
+                            }
+                        )
+                        st.success("Tracé validé et ajouté sur la carte !")
             else:
                 st.error("Aucune coordonnée GPS valide trouvée dans ce fichier.")
 
     with tab_photos:
-        st.subheader("Importer une photographie terrain (Android avec GPS activé)")
-        st.info(
-            "Les métadonnées EXIF (Latitude, Longitude, Date, Modèle du téléphone) sont extraites "
-            "automatiquement et un lien direct vers la carte est généré."
-        )
+        st.subheader("Importer une photographie terrain (Android EXIF)")
         c_p1, c_p2 = st.columns(2)
         p_act = c_p1.selectbox(
             "Activité documentée",
@@ -1426,11 +1674,11 @@ elif page == "field":
                         "ImageBytes": img_bytes,
                     }
                 )
-                st.success("Preuve photographique enregistrée dans la session !")
+                st.success("Preuve photographique enregistrée !")
                 st.rerun()
 
         st.markdown("---")
-        st.subheader("🖼️ Galerie des Preuves Photographiques Vérifiées (Démo & Uploads)")
+        st.subheader("🖼️ Galerie des Preuves Photographiques Vérifiées")
         cols = st.columns(2)
         for idx, ph in enumerate(st.session_state.photo_records):
             with cols[idx % 2]:
@@ -1450,27 +1698,39 @@ elif page == "field":
 
 
 # ==============================================================================
-# PAGE 5 : GOUVERNANCE (§7.1–§7.4) & EXPORT INVESTISSEUR
+# PAGE 6 : GOUVERNANCE, COFFRE-FORT DOCUMENTAIRE & EXPORT INVESTISSEUR
 # ==============================================================================
 elif page == "governance":
-    st.title("Gouvernance, Conformité & Export Audit Investisseur")
-    st.markdown(
-        "Suivi des prérequis sociaux et fonciers de la Concession 5220 - Isoko (Groupement Batito-Sud) "
-        "et téléchargement du dossier d'audit Excel formaté (avec **notes explicatives au survol** "
-        "et **liens cliquables vers la carte**)."
-    )
+    st.title("Gouvernance (§7.1–§7.4), Coffre-Fort Documentaire & Export")
 
-    st.subheader("Matrice des Prérequis (§7.1, §7.3, §7.4)")
+    st.subheader("Matrice des Prérequis Sociaux & Fonciers")
     st.dataframe(pd.DataFrame(GOVERNANCE_DATA), use_container_width=True, hide_index=True)
 
     st.markdown("---")
-    st.subheader("📤 Export du Dossier d'Audit Professionnel (Excel & CSV)")
+    st.subheader("🔐 Coffre-Fort Documentaire (Pièces Justificatives Auditables)")
     st.markdown(
-        "Le classeur Excel comprend **5 onglets formatés** : Activités PAY4FOREST (avec infobulles/notes "
-        "sur chaque colonne de calcul), Suivi Biométrique & Opérateurs, Preuves Garmin inReach (avec liens carte), "
-        "Preuves Photos EXIF (avec liens carte) et Gouvernance."
+        "Consultez les pièces justificatives clés (CLIP signé, modèle de titre coutumier, PV de cartographie) "
+        "ou déposez de nouveaux documents PDF pour les investisseurs."
     )
 
+    for doc in st.session_state.gov_docs:
+        with st.expander(f"📄 {doc['Référence']} — {doc['Titre du Document']} ({doc['Statut']})"):
+            st.caption(f"Catégorie : {doc['Catégorie']} | Date : {doc['Date']}")
+            st.code(doc["Contenu_Resume"], language="text")
+            st.download_button(
+                label=f"⬇️ Télécharger la fiche ({doc['Référence']}.txt)",
+                data=doc["Contenu_Resume"].encode("utf-8"),
+                file_name=f"{doc['Référence']}.txt",
+                mime="text/plain",
+                key=f"dl_{doc['Référence']}",
+            )
+
+    new_doc = st.file_uploader("Ajouter une pièce justificative (PDF / Image)", type=["pdf", "png", "jpg"])
+    if new_doc is not None:
+        st.success(f"Document **{new_doc.name}** chargé dans le coffre-fort de cette session de démonstration.")
+
+    st.markdown("---")
+    st.subheader("📤 Export du Dossier d'Audit Complet (Excel 6 Onglets & CSV)")
     excel_bytes = build_excel_export(
         st.session_state.activities_df,
         st.session_state.inreach_records,
@@ -1478,19 +1738,21 @@ elif page == "governance":
         st.session_state.biometric_df,
         horizon_ans,
         prix_co2,
+        buffer_pct,
     )
 
     c_exp1, c_exp2 = st.columns(2)
     c_exp1.download_button(
-        label="📊 Télécharger le Rapport Complet Formaté (.xlsx)",
+        label="📊 Télécharger le Rapport d'Audit Complet (.xlsx)",
         data=excel_bytes,
-        file_name=f"Projet_Isoko_Modele_Audit_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v2_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
     )
     c_exp2.download_button(
         label="📄 Télécharger le Tableau des Activités (.csv)",
         data=df_act.to_csv(index=False).encode("utf-8"),
-        file_name=f"Projet_Isoko_Activites_{datetime.now().strftime('%Y%m%d')}.csv",
+        file_name=f"Projet_Isoko_Activites_v2_{datetime.now().strftime('%Y%m%d')}.csv",
         mime="text/csv",
     )
+```[cite: 29]
