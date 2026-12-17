@@ -21,13 +21,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.1)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.2)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v8"
+DATA_VERSION = "v9"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -388,9 +388,25 @@ DEMO_INREACH_POINTS = [
     },
 ]
 
+# Exemple de polygone en conflit (chevauchement volontaire sur Parcelle Pilote Makala Durable)
+DEMO_OVERLAP_CONFLICT = {
+    "Nom": "Tentative Doublon (Rejetée) — Déclaration ONG Externe",
+    "Parcelle_Conflit": "Parcelle Pilote Makala Durable — Isoko / Bindja",
+    "Latitude": -3.4555,
+    "Longitude": 19.5695,
+    "Coords": [
+        [-3.4500, 19.5620],
+        [-3.4500, 19.5780],
+        [-3.4620, 19.5780],
+        [-3.4620, 19.5620],
+    ],
+    "Motif": "Chevauchement géométrique détecté par Shapely sur une parcelle déjà rémunérée en PSE. Enregistrement et décaissement bloqués automatiquement.",
+}
+
 DEMO_RADAR_ALERTS = [
     {
         "ID Alerte": "RADD-2026-114",
+        "Zone": "Périphérie Nord (Axe Bindja)",
         "Latitude": -3.4180,
         "Longitude": 19.5950,
         "Date Détection": "2026-11-14",
@@ -400,6 +416,7 @@ DEMO_RADAR_ALERTS = [
     },
     {
         "ID Alerte": "RADD-2026-119",
+        "Zone": "Périphérie Sud (Axe Yuki)",
         "Latitude": -3.9620,
         "Longitude": 19.4550,
         "Date Détection": "2026-11-28",
@@ -549,9 +566,6 @@ MAKALA_TRANSITION_AGR = [
     },
 ]
 
-# ==============================================================================
-# DONNÉES ÉQUIPES, SÉGRÉGATION DES FONCTIONS & CHRONOGRAMME 5 ANS (NOUVELLE ABA)
-# ==============================================================================
 DEFAULT_TEAMS_DATA = [
     {
         "Pôle": "Coordination, PSE & Logistique",
@@ -902,6 +916,21 @@ GOVERNANCE_DOCS = [
 
 
 # ==============================================================================
+# LIENS EXTERNES (GOOGLE MAPS & COPERNICUS SENTINEL BROWSER)
+# ==============================================================================
+def gmaps_link(lat, lon):
+    if lat is None or lon is None:
+        return ""
+    return f"https://www.google.com/maps?q={lat},{lon}"
+
+
+def sentinel_link(lat, lon, zoom=14):
+    if lat is None or lon is None:
+        return ""
+    return f"https://browser.dataspace.copernicus.eu/?zoom={zoom}&lat={lat}&lng={lon}"
+
+
+# ==============================================================================
 # CALCULATEUR ALLOMÉTRIQUE EXACT — CHAVE ET AL. (2014) (IPCC TIER 3)
 # ==============================================================================
 def compute_chave_allometry(rho_g_cm3, dap_cm, height_m, trees_per_ha, survival_pct=100.0, root_ratio=0.24):
@@ -1002,12 +1031,6 @@ def bytes_to_b64(img_bytes):
     return base64.b64encode(img_bytes).decode("utf-8")
 
 
-def gmaps_link(lat, lon):
-    if lat is None or lon is None:
-        return ""
-    return f"https://www.google.com/maps?q={lat},{lon}"
-
-
 # ==============================================================================
 # CONTRÔLE MATHÉMATIQUE SANS DOUBLE COMPTAGE (SHAPELY)
 # ==============================================================================
@@ -1044,6 +1067,9 @@ def init_session():
     if st.session_state.get("data_version") != DATA_VERSION:
         st.session_state.data_version = DATA_VERSION
         st.session_state.current_page = st.session_state.get("current_page", "dashboard")
+        st.session_state.map_center = [-3.68, 19.58]
+        st.session_state.map_zoom = 9
+        st.session_state.map_focus_label = "Vue globale — Concession 5220 - Isoko"
         st.session_state.activities_df = pd.DataFrame(DEFAULT_ACTIVITIES)
         st.session_state.inreach_records = list(DEMO_INREACH_POINTS)
         st.session_state.biometric_df = pd.DataFrame(DEFAULT_BIOMETRIC_TRACKING)
@@ -1223,20 +1249,33 @@ def parse_inreach_file(uploaded_file):
 def style_worksheet(
     ws,
     title_text,
+    title_note=None,
     header_color="1B5E20",
     add_totals=False,
     numeric_cols=None,
     header_notes=None,
-    link_col_name=None,
+    link_cols=None,
 ):
+    """
+    Formate un onglet Excel avec :
+    - Titre principal centré + commentaire explicatif sur la cellule A1
+    - Toutes les données centrées horizontalement et verticalement (wrap_text=True)
+    - Liens hypertextes cliquables (Google Maps / Copernicus Sentinel)
+    - Notes explicatives dans les en-têtes et ligne TOTAL dynamique
+    """
     ws.insert_rows(1, 2)
     max_col = ws.max_column
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col)
     title_cell = ws.cell(row=1, column=1, value=title_text)
     title_cell.font = Font(name="Calibri", size=14, bold=True, color="FFFFFF")
     title_cell.fill = PatternFill(start_color="0D3B1E", end_color="0D3B1E", fill_type="solid")
-    title_cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
-    ws.row_dimensions[1].height = 30
+    title_cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    if title_note:
+        t_comment = Comment(title_note, "Projet Isoko Modèle")
+        t_comment.width = 420
+        t_comment.height = 120
+        title_cell.comment = t_comment
+    ws.row_dimensions[1].height = 34
     ws.row_dimensions[2].height = 8
 
     header_fill = PatternFill(start_color=header_color, end_color=header_color, fill_type="solid")
@@ -1246,8 +1285,8 @@ def style_worksheet(
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
     header_row = 3
-    ws.row_dimensions[header_row].height = 30
-    link_col_idx = None
+    ws.row_dimensions[header_row].height = 34
+    link_col_map = {}
 
     for col in range(1, max_col + 1):
         cell = ws.cell(row=header_row, column=col)
@@ -1257,8 +1296,8 @@ def style_worksheet(
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = border
 
-        if link_col_name and h_text == link_col_name:
-            link_col_idx = col
+        if link_cols and h_text in link_cols:
+            link_col_map[col] = link_cols[h_text]
 
         if header_notes:
             for key_prefix, note_text in header_notes.items():
@@ -1271,7 +1310,7 @@ def style_worksheet(
 
     data_end_row = ws.max_row
     for row in range(header_row + 1, data_end_row + 1):
-        ws.row_dimensions[row].height = 26
+        max_lines = 1
         for col in range(1, max_col + 1):
             cell = ws.cell(row=row, column=col)
             cell.font = Font(name="Calibri", size=10, color="212121")
@@ -1279,17 +1318,20 @@ def style_worksheet(
             if row % 2 == 0:
                 cell.fill = zebra_fill
 
-            if link_col_idx and col == link_col_idx and cell.value and str(cell.value).startswith("http"):
+            # Tout centrer au milieu (horizontal & vertical)
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+            if col in link_col_map and cell.value and str(cell.value).startswith("http"):
                 url = str(cell.value)
-                cell.value = "Ouvrir sur la carte (Google Maps)"
+                cell.value = link_col_map[col]
                 cell.hyperlink = url
                 cell.font = Font(name="Calibri", size=10, color="0563C1", underline="single")
-                cell.alignment = Alignment(horizontal="center", vertical="center")
             elif isinstance(cell.value, (int, float)):
-                cell.alignment = Alignment(horizontal="right", vertical="center")
                 header_val = str(ws.cell(row=header_row, column=col).value or "")
                 if "USD" in header_val or "$" in header_val:
                     cell.number_format = '#,##0 "USD"'
+                elif "%" in header_val and "Part" not in header_val and "Survie" not in header_val and "survie" not in header_val:
+                    cell.number_format = "0.0%"
                 elif any(k in header_val for k in ("Facteur", "Surface (ha)", "NDVI", "ρ", "DAP", "AGB", "BGB", "Stock Mesuré")):
                     cell.number_format = "#,##0.00"
                 elif "Latitude" in header_val or "Longitude" in header_val:
@@ -1297,21 +1339,27 @@ def style_worksheet(
                 else:
                     cell.number_format = "#,##0"
             else:
-                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                text_len = len(str(cell.value or ""))
+                if text_len > 42:
+                    max_lines = max(max_lines, math.ceil(text_len / 40))
+
+        ws.row_dimensions[row].height = max(28, min(max_lines * 16 + 10, 88))
 
     if add_totals and numeric_cols:
         tot_row = data_end_row + 1
-        ws.row_dimensions[tot_row].height = 26
-        ws.cell(row=tot_row, column=1, value="TOTAL").font = Font(name="Calibri", size=11, bold=True)
+        ws.row_dimensions[tot_row].height = 28
+        tot_lbl = ws.cell(row=tot_row, column=1, value="TOTAL")
+        tot_lbl.font = Font(name="Calibri", size=11, bold=True)
+        tot_lbl.alignment = Alignment(horizontal="center", vertical="center")
         for col in range(1, max_col + 1):
             c = ws.cell(row=tot_row, column=col)
             c.fill = total_fill
             c.border = border
+            c.alignment = Alignment(horizontal="center", vertical="center")
             if col in numeric_cols:
                 col_letter = get_column_letter(col)
                 c.value = f"=SUM({col_letter}{header_row+1}:{col_letter}{data_end_row})"
                 c.font = Font(name="Calibri", size=11, bold=True)
-                c.alignment = Alignment(horizontal="right", vertical="center")
                 header_val = str(ws.cell(row=header_row, column=col).value or "")
                 c.number_format = '#,##0 "USD"' if ("$" in header_val or "USD" in header_val) else "#,##0"
 
@@ -1322,9 +1370,83 @@ def style_worksheet(
             val = ws.cell(row=row, column=col).value
             if val is not None and not str(val).startswith("="):
                 max_len = max(max_len, len(str(val)))
-        ws.column_dimensions[col_letter].width = min(max(max_len + 4, 15), 48)
+        ws.column_dimensions[col_letter].width = min(max(max_len + 5, 16), 44)
 
     ws.freeze_panes = f"A{header_row + 1}"
+
+
+def build_activities_excel(df_act, taux_realisation, horizon_ans, allocation_pse, part_ong, buffer_pct):
+    """Génère un fichier Excel (.xlsx) propre et explicite pour le Tableau des Activités (remplace le CSV)."""
+    output = io.BytesIO()
+    df_s = pd.DataFrame()
+    df_s["ID"] = df_act["ID"]
+    df_s["Activité PAY4FOREST"] = df_act["Activité PAY4FOREST"]
+    df_s["Zone Géographique"] = df_act["Zone"]
+    df_s["Villages Ciblés"] = df_act["Villages"]
+    df_s["Date Lancement (T0)"] = df_act["Date début"]
+    df_s["Surface Cible Totale (ha)"] = df_act["Superficie cible (ha)"]
+    df_s["Surface Validée Terrain (ha)"] = df_act["Superficie validée (ha)"]
+    df_s["Avancement Terrain (%)"] = [
+        (v / c) if c > 0 else 0.0
+        for v, c in zip(df_act["Superficie validée (ha)"], df_act["Superficie cible (ha)"])
+    ]
+    df_s[f"Surface Simulée ({taux_realisation}%) (ha)"] = (
+        df_act["Superficie cible (ha)"] * (taux_realisation / 100.0)
+    )
+    df_s["Facteur Carbone (tCO2e/ha/an)"] = df_act["Facteur CO2 (tCO2e/ha/an)"]
+    df_s[f"CO2 Net Annuel (-{buffer_pct}% buffer)"] = (
+        df_s[f"Surface Simulée ({taux_realisation}%) (ha)"]
+        * df_act["Facteur CO2 (tCO2e/ha/an)"]
+        * (1 - buffer_pct / 100.0)
+    )
+    df_s[f"CO2 Net Cumulé {horizon_ans} ans (tCO2e)"] = (
+        df_s[f"CO2 Net Annuel (-{buffer_pct}% buffer)"] * horizon_ans
+    )
+    df_s[f"Rémunération PSE Totale ({allocation_pse} USD/ha)"] = (
+        df_s[f"Surface Simulée ({taux_realisation}%) (ha)"] * allocation_pse
+    )
+    df_s[f"Part ONG ({part_ong}%) (USD)"] = (
+        df_s[f"Rémunération PSE Totale ({allocation_pse} USD/ha)"] * (part_ong / 100.0)
+    )
+    df_s[f"Part Familles ({100 - part_ong}%) (USD)"] = (
+        df_s[f"Rémunération PSE Totale ({allocation_pse} USD/ha)"] * ((100 - part_ong) / 100.0)
+    )
+    df_s["Arbres & Plants Estimés"] = (
+        df_s[f"Surface Simulée ({taux_realisation}%) (ha)"] * df_act["Arbres/ha"]
+    ).astype(int)
+
+    notes_act = {
+        "Surface Cible": "Objectif contractuel global sans double comptage (total 25 000 ha).",
+        "Surface Validée": "Hectares déjà relevés au Garmin inReach et validés sans chevauchement.",
+        "Avancement Terrain": "Ratio Surface Validée / Surface Cible.",
+        "Surface Simulée": f"Surface projetée selon le curseur de réalisation ({taux_realisation}%).",
+        "Facteur Carbone": "Taux moyen de séquestration/évitement (tCO2e/ha/an) — référence Bassin du Congo.",
+        "CO2 Net Annuel": f"Impact climatique physique annuel net après déduction du buffer de {buffer_pct}%.",
+        "CO2 Net Cumulé": f"Impact climatique physique net cumulé sur {horizon_ans} ans.",
+        "Rémunération PSE": f"Enveloppe totale PSE destinée aux communautés ({allocation_pse} USD/ha).",
+        "Part ONG": f"Montant direct destiné aux ONG locales partenaires ({part_ong}%).",
+        "Part Familles": f"Montant direct destiné aux groupements familiaux ({100 - part_ong}%).",
+    }
+
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        df_s.to_excel(writer, sheet_name="Synthese_Activites_PSE", index=False)
+        style_worksheet(
+            writer.sheets["Synthese_Activites_PSE"],
+            f"PROJET ISOKO MODÈLE (5220) — TABLEAU SYNTHÉTIQUE DES ACTIVITÉS, CLIMAT & PSE ({allocation_pse} USD/ha)",
+            title_note=(
+                "OBJECTIF DE CET ONGLET :\n"
+                "Synthèse complète et directement lisible de la planification des 25 000 ha, "
+                "de l'avancement terrain, de l'impact climatique physique (tCO2e net) et de la "
+                "rémunération PSE ventilée entre ONG locales et groupements familiaux."
+            ),
+            header_color="1B5E20",
+            add_totals=True,
+            numeric_cols=[6, 7, 9, 11, 12, 13, 14, 15, 16],
+            header_notes=notes_act,
+        )
+
+    output.seek(0)
+    return output
 
 
 def build_excel_export(
@@ -1364,7 +1486,8 @@ def build_excel_export(
     df_inreach = pd.DataFrame(
         [{k: v for k, v in r.items() if k != "Coords"} for r in inreach_list]
     )
-    df_inreach["Lien Carte"] = [gmaps_link(r.get("Latitude"), r.get("Longitude")) for r in inreach_list]
+    df_inreach["Lien Google Maps"] = [gmaps_link(r.get("Latitude"), r.get("Longitude")) for r in inreach_list]
+    df_inreach["Lien Sentinel (Copernicus)"] = [sentinel_link(r.get("Latitude"), r.get("Longitude")) for r in inreach_list]
 
     df_photos = pd.DataFrame(
         [{k: v for k, v in p.items() if k != "ImageBytes"} for p in photo_list]
@@ -1375,34 +1498,22 @@ def build_excel_export(
     df_timeline = pd.DataFrame(TIMELINE_PHASES).drop(columns=["Début", "Fin"])
 
     notes_activites = {
-        "Date début": (
-            "Date officielle de lancement opérationnel de l'activité.\n"
-            "Sert de référence T0 pour le suivi biométrique et les jalons PSE."
-        ),
-        "Facteur CO2": (
-            "Taux moyen de séquestration ou d'évitement (tCO2e/ha/an), basé sur les équations "
-            "allométriques tropicales (Chave et al., 2014) et références REDD+ Bassin du Congo."
-        ),
+        "Date début": "Date officielle de lancement (T0) servant de référence pour le suivi biométrique et les jalons PSE.",
+        "Facteur CO2": "Taux moyen (tCO2e/ha/an) basé sur les références REDD+ Bassin du Congo et Chave et al. (2014).",
         "Arbres/ha": "Densité cible moyenne de plantation ou de régénération par hectare.",
-        "CO2 net annuel": (
-            f"Impact climatique physique annuel après déduction du Buffer de Risque/Permanence de {buffer_pct}% "
-            "(aucune vente spéculative de crédits : suivi d'impact pour les bailleurs PAY4FOREST)."
-        ),
+        "CO2 net annuel": f"Impact climatique physique annuel net après déduction du Buffer de {buffer_pct}%.",
         "CO2 net cumulé": f"Impact climatique physique net cumulé sur {horizon_ans} ans (tCO2e).",
-        "Rémunération PSE": (
-            f"Enveloppe totale de Paiements pour Services Environnementaux destinée aux populations locales "
-            f"(Superficie cible × {allocation_pse} USD/ha), débloquée par jalons vérifiés (30%/30%/40%)."
-        ),
-        "Part ONG": f"Part directe versée aux ONG locales partenaires ({part_ong}% de l'enveloppe PSE).",
-        "Part Familles": f"Part directe versée aux groupements familiaux locaux ({100 - part_ong}% de l'enveloppe PSE).",
+        "Rémunération PSE": f"Enveloppe totale PSE destinée aux populations locales ({allocation_pse} USD/ha).",
+        "Part ONG": f"Part directe versée aux ONG locales partenaires ({part_ong}%).",
+        "Part Familles": f"Part directe versée aux groupements familiaux ({100 - part_ong}%).",
     }
 
     notes_biometrie = {
-        "Densité bois ρ": "Densité basale du bois sec (g/cm3) issue de la Global Wood Density Database.",
-        "DAP M+12": "Diamètre à Hauteur de Poitrine (1,30 m du sol) mesuré en cm à M+12.",
-        "AGB/arbre": "Biomasse sèche aérienne par arbre (kg) selon Chave et al. (2014) : 0.0673 * (ρ * DAP² * H)^0.976.",
-        "AGB (t/ha)": "Biomasse aérienne extrapolée à l'hectare en tenant compte du taux de survie réel.",
-        "BGB Racines": "Biomasse souterraine (racines) estimée selon le ratio GIEC forêts tropicales humides (0.24 × AGB).",
+        "Densité bois ρ": "Densité basale du bois sec (g/cm3) — Global Wood Density Database.",
+        "DAP M+12": "Diamètre à Hauteur de Poitrine (1,30 m) mesuré en cm à M+12.",
+        "AGB/arbre": "Biomasse aérienne par arbre (kg) — Chave et al. (2014) : 0.0673 * (ρ * DAP² * H)^0.976.",
+        "AGB (t/ha)": "Biomasse aérienne extrapolée à l'hectare selon le taux de survie constaté.",
+        "BGB Racines": "Biomasse souterraine (racines) estimée selon le ratio GIEC (0.24 × AGB).",
         "Stock Mesuré": "Stock exact de carbone (tCO2e/ha) = (AGB + BGB) × 0.47 × (44/12).",
     }
 
@@ -1420,6 +1531,11 @@ def build_excel_export(
         style_worksheet(
             writer.sheets["Activites_PAY4FOREST"],
             f"PROJET ISOKO MODÈLE (5220) — SYNTHÈSE PAY4FOREST & RÉMUNÉRATION PSE ({allocation_pse} USD/ha)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Planification des 25 000 ha par activité PAY4FOREST, calcul de l'impact climatique physique net "
+                "(tCO2e) et ventilation de la rémunération PSE entre ONG locales et groupements familiaux."
+            ),
             header_color="1B5E20",
             add_totals=True,
             numeric_cols=[6, 7, 10, 11, 12, 13, 14],
@@ -1428,31 +1544,59 @@ def build_excel_export(
         style_worksheet(
             writer.sheets["Suivi_Croissance_Terrain"],
             "PROJET ISOKO MODÈLE — SUIVI BIOMÉTRIQUE & CALCUL ALLOMÉTRIQUE EXACT (CHAVE ET AL., 2014)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Registre des parcelles permanentes (PSP) mesurant la croissance réelle (Hauteur, DAP, Survie) "
+                "et calculant le stock exact de carbone (IPCC Tier 3) via l'équation de Chave et al. (2014)."
+            ),
             header_color="2E7D32",
             header_notes=notes_biometrie,
         )
         style_worksheet(
             writer.sheets["Preuves_Garmin_inReach"],
             "PROJET ISOKO MODÈLE — PARCELLES GARMIN INREACH & CONTRÔLE SATELLITE (SHAPELY 0% CHEVAUCHEMENT)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Inventaire géoréférencé des polygones relevés au Garmin inReach, validés sans chevauchement "
+                "géométrique (Shapely), avec liens directs vers Google Maps et Copernicus Sentinel-1/2."
+            ),
             header_color="0277BD",
             add_totals=True,
             numeric_cols=[7],
-            link_col_name="Lien Carte",
+            link_cols={
+                "Lien Google Maps": "📍 Ouvrir Google Maps",
+                "Lien Sentinel (Copernicus)": "🛰️ Ouvrir Copernicus Sentinel",
+            },
         )
         style_worksheet(
             writer.sheets["Preuves_Photos_EXIF"],
             "PROJET ISOKO MODÈLE — JOURNAL DES PREUVES PHOTOGRAPHIQUES ANDROID (EXIF GPS)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Registre des photographies terrain prises sur Android avec extraction automatique des métadonnées "
+                "EXIF (coordonnées GPS, date/heure exacte et modèle d'appareil) pour audit des jalons PSE."
+            ),
             header_color="2E7D32",
-            link_col_name="Lien Carte",
+            link_cols={"Lien Carte": "📍 Ouvrir Google Maps"},
         )
         style_worksheet(
             writer.sheets["Journal_Starlink_Tracabilite"],
             "PROJET ISOKO MODÈLE — JOURNAL DES TRANSMISSIONS SATELLITAIRES STARLINK (EMPREINTES SHA-256)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Historique horodaté (UTC) de chaque transfert de preuves terrain effectué depuis les stations "
+                "solaires Starlink (Oshwe, Isoko, Yuki), scellé par empreinte cryptographique SHA-256."
+            ),
             header_color="1565C0",
         )
         style_worksheet(
             writer.sheets["Equipes_Effectifs"],
             "PROJET ISOKO MODÈLE — ORGANIGRAMME & EFFECTIFS (SÉGRÉGATION IMPLÉMENTATION / MRV)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Dimensionnement des 48 agents permanents déployés sur les pôles Nord et Sud, garantissant "
+                "la séparation stricte entre l'équipe d'implémentation et l'équipe de contrôle indépendant MRV."
+            ),
             header_color="37474F",
             add_totals=True,
             numeric_cols=[3],
@@ -1460,16 +1604,31 @@ def build_excel_export(
         style_worksheet(
             writer.sheets["Calendrier_5_Ans"],
             "PROJET ISOKO MODÈLE — CHRONOGRAMME OPÉRATIONNEL & CONTRÔLE MRV (5 ANS)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Phasage pluriannuel (2026–2030) de la montée en puissance de 0 à 25 000 ha, synchronisant "
+                "les actions terrain, les audits biométriques et les décaissements PSE jusqu'à la 1re récolte."
+            ),
             header_color="00695C",
         )
         style_worksheet(
             writer.sheets["Transition_Makala_AGR"],
             "PROJET ISOKO MODÈLE — PLAN DE TRANSITION MAKALA & AGR (ANNÉES 1 À 5)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Activités Génératrices de Revenus (AGR) et fours améliorés Casamance sécurisant les revenus "
+                "des communautés du Nord durant les 4 à 6 années de croissance des plantations d'Acacia."
+            ),
             header_color="E65100",
         )
         style_worksheet(
             writer.sheets["Gouvernance_Prerequis"],
             "PROJET ISOKO MODÈLE — MATRICE DE GOUVERNANCE & PRÉREQUIS (§7.1 – §7.4)",
+            title_note=(
+                "SIGNIFICATION DE L'ONGLET :\n"
+                "Suivi des prérequis sociaux et fonciers PAY4FOREST : structuration communautaire (§7.1 CLIP "
+                "Batito-Sud), titres coutumiers (§7.3) et plan d'affectation des terres (§7.4)."
+            ),
             header_color="455A64",
         )
 
@@ -1489,7 +1648,7 @@ MENU_ITEMS = [
     (
         "map",
         "🗺️ SIG, inReach & Radar Satellite",
-        "Carte Concession 5220 avec triangulation indépendante : polygones inReach, alertes Radar Sentinel-1 RADD et NDVI Sentinel-2.",
+        "Carte Concession 5220 avec triangulation terrain/satellite, exemple de chevauchement bloqué, zoom alertes RADD et liens Copernicus Sentinel.",
     ),
     (
         "activities",
@@ -1519,13 +1678,13 @@ MENU_ITEMS = [
     (
         "governance",
         "📑 Gouvernance, Coffre-Fort & Export",
-        "Matrice §7.1–§7.4, coffre-fort documentaire (CLIP, titres coutumiers) et export Excel d'audit complet (9 onglets).",
+        "Matrice §7.1–§7.4, coffre-fort documentaire (CLIP, titres coutumiers) et exports Excel formatés (9 onglets + Synthèse).",
     ),
 ]
 
 with st.sidebar:
     st.title("🌳 Projet Isoko Modèle")
-    st.caption("Concession 5220 — MRV & PSE (v3.1)")
+    st.caption("Concession 5220 — MRV & PSE (v3.2)")
     st.markdown("---")
     st.markdown("**Navigation** *(survolez un menu pour l'aide)*")
 
@@ -1734,7 +1893,8 @@ elif page == "map":
     st.title("Cartographie SIG — Triangulation Terrain & Satellite")
     st.markdown(
         "Croisement indépendant des relevés **Garmin inReach** + **Photos EXIF** (transmis via **Starlink**) "
-        "avec la veille satellitaire **Sentinel-1 RADD (Radar anti-nuages)** et l'indice **Sentinel-2 NDVI**."
+        "avec la veille satellitaire **Sentinel-1 RADD (Radar anti-nuages)** et l'indice **Sentinel-2 NDVI**. "
+        "Chaque point et alerte peut être vérifié directement dans le portail officiel **Copernicus Sentinel**."
     )
 
     c_sat1, c_sat2, c_sat3 = st.columns(3)
@@ -1742,9 +1902,76 @@ elif page == "map":
     c_sat2.metric("Alertes Radar RADD (Périphérie)", f"{len(DEMO_RADAR_ALERTS)} alertes", "Patrouilles activées")
     c_sat3.metric("NDVI Moyen Sentinel-2 (Forêt & Blocs)", "0,71", "+0,04 vs T0 (gain biomasse)")
 
-    show_radar = st.checkbox("🛰️ Afficher la couche d'alertes Radar Sentinel-1 RADD (périphérie)", value=True)
+    # Explication technique de la perceptibilité satellitaire
+    with st.expander("🛰️ Comment fonctionne la vérification satellitaire Sentinel-1 / Sentinel-2 sur Isoko ?"):
+        st.markdown(
+            "- **Sentinel-1 RADD (Radar SAR, résolution 10 m) :** Traverse 100% de la couverture nuageuse du Bassin du Congo. "
+            "Détecte toute coupe ou défrichement dans la forêt dense dès **0,1 ha** (≈ 10 × 10 m) en quelques jours.\n"
+            "- **Sentinel-2 NDVI (Optique multispectral, résolution 10 m) :** Mesure la vigueur de la biomasse (indice de 0 à 1). "
+            "Forêt intacte : **0,80–0,86** | Plantation jeune d'Acacia (An 1) : **0,55–0,65** → montée progressive vers **0,75–0,80** aux Ans 3–5.\n"
+            "- **Pourquoi trianguler Terrain + Satellite ?** La première année, de jeunes plants (1 à 3 m) ne se distinguent pas "
+            "seuls d'une savane herbeuse depuis l'orbite. C'est la combinaison **inReach + Photos EXIF Starlink + Biométrie + Sentinel** "
+            "qui garantit une preuve auditable à 100%."
+        )
 
-    m = folium.Map(location=[-3.68, 19.58], zoom_start=9, tiles=None)
+    # Panneau interactif : Redirection directe vers les alertes RADD et l'exemple de chevauchement
+    st.subheader("🎯 Centre d'Alertes & Contrôle Anti-Chevauchement (Zoom Direct & Vérification Sentinel)")
+    ca1, ca2, ca3, ca4 = st.columns([2, 2, 2, 1.4])
+
+    for idx, al in enumerate(DEMO_RADAR_ALERTS):
+        target_col = ca1 if idx == 0 else ca2
+        with target_col:
+            with st.container(border=True):
+                st.markdown(f"**⚠️ {al['ID Alerte']}** — {al['Zone']}")
+                st.caption(f"Surface : {al['Surface Perturbée (ha)']} ha | {al['Date Détection']}")
+                if st.button(f"📍 Localiser {al['ID Alerte']}", key=f"loc_al_{idx}", use_container_width=True):
+                    st.session_state.map_center = [al["Latitude"], al["Longitude"]]
+                    st.session_state.map_zoom = 14
+                    st.session_state.map_focus_label = f"Zoom Alerte Radar : {al['ID Alerte']} ({al['Zone']})"
+                    st.rerun()
+                st.link_button(
+                    "🛰️ Ouvrir Copernicus Sentinel",
+                    sentinel_link(al["Latitude"], al["Longitude"], zoom=14),
+                    use_container_width=True,
+                )
+
+    # Calcul exact du chevauchement de démonstration avec Shapely
+    _, ov_name, ov_pct = check_polygon_overlap(DEMO_OVERLAP_CONFLICT["Coords"], st.session_state.inreach_records)
+    with ca3:
+        with st.container(border=True):
+            st.markdown("**🚫 Exemple Chevauchement (Shapely)**")
+            st.caption(f"Conflit : **{ov_pct}%** sur Makala Bindja (PSE bloqué)")
+            if st.button("📍 Localiser le chevauchement", key="loc_overlap", use_container_width=True):
+                st.session_state.map_center = [DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"]]
+                st.session_state.map_zoom = 13
+                st.session_state.map_focus_label = f"Zoom Conflit Anti-Double Comptage ({ov_pct}% chevauchement bloqué)"
+                st.rerun()
+            st.link_button(
+                "🛰️ Ouvrir Copernicus Sentinel",
+                sentinel_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=14),
+                use_container_width=True,
+            )
+
+    with ca4:
+        with st.container(border=True):
+            st.markdown("**🌍 Vue Globale**")
+            st.caption("Concession 5220 entière")
+            if st.button("🔄 Réinitialiser la vue", key="reset_map_view", use_container_width=True):
+                st.session_state.map_center = [-3.68, 19.58]
+                st.session_state.map_zoom = 9
+                st.session_state.map_focus_label = "Vue globale — Concession 5220 - Isoko"
+                st.rerun()
+
+    chk1, chk2 = st.columns(2)
+    show_radar = chk1.checkbox("🛰️ Afficher la couche d'alertes Radar Sentinel-1 RADD (périphérie)", value=True)
+    show_overlap = chk2.checkbox("🚫 Afficher l'exemple de chevauchement bloqué (contrôle Shapely)", value=True)
+    st.caption(f"Vue active : **{st.session_state.map_focus_label}** (Zoom {st.session_state.map_zoom})")
+
+    m = folium.Map(
+        location=st.session_state.map_center,
+        zoom_start=st.session_state.map_zoom,
+        tiles=None,
+    )
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         attr="Esri Satellite",
@@ -1769,8 +1996,9 @@ elif page == "map":
         )
         color = style["hex"]
         map_url = gmaps_link(rec["Latitude"], rec["Longitude"])
+        sat_url = sentinel_link(rec["Latitude"], rec["Longitude"], zoom=14)
         popup_html = (
-            f"<div style='font-family:sans-serif; width:290px;'>"
+            f"<div style='font-family:sans-serif; width:300px;'>"
             f"<h4 style='margin:0 0 6px 0; color:{color};'>{rec['Nom']}</h4>"
             f"<b>Activité :</b> {rec['Activité']}<br>"
             f"<b>Opérateur :</b> {rec.get('Opérateur', '-')}<br>"
@@ -1779,7 +2007,8 @@ elif page == "map":
             f"<b>Statut :</b> {rec['Statut']}<br>"
             f"<hr style='margin:6px 0;'>"
             f"<i style='font-size:12px;'>{rec.get('Description', '')}</i><br>"
-            f"<a href='{map_url}' target='_blank' style='font-size:12px;'>📍 Ouvrir dans Google Maps</a>"
+            f"<a href='{map_url}' target='_blank' style='font-size:12px;'>📍 Ouvrir dans Google Maps</a><br>"
+            f"<a href='{sat_url}' target='_blank' style='font-size:12px; color:#0D47A1; font-weight:bold;'>🛰️ Vérifier sur Copernicus Sentinel-1/2</a>"
             f"</div>"
         )
         if rec["Coords"] and len(rec["Coords"]) >= 3:
@@ -1790,31 +2019,68 @@ elif page == "map":
                 fill=True,
                 fill_color=color,
                 fill_opacity=0.42,
-                popup=folium.Popup(popup_html, max_width=320),
+                popup=folium.Popup(popup_html, max_width=330),
                 tooltip=f"Limites : {rec['Nom']} ({rec['Surface (ha)']} ha)",
             ).add_to(m)
 
         folium.Marker(
             location=[rec["Latitude"], rec["Longitude"]],
-            popup=folium.Popup(popup_html, max_width=320),
+            popup=folium.Popup(popup_html, max_width=330),
             tooltip=f"{rec['Nom']} — {rec['Surface (ha)']} ha",
             icon=folium.Icon(color=style["pin_color"], icon=style["icon"], prefix="fa"),
         ).add_to(m)
 
+    if show_overlap:
+        ov_sat_url = sentinel_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=14)
+        ov_html = (
+            f"<div style='font-family:sans-serif; width:290px;'>"
+            f"<h4 style='margin:0 0 6px 0; color:#B71C1C;'>🚫 {DEMO_OVERLAP_CONFLICT['Nom']}</h4>"
+            f"<b>Conflit détecté avec :</b> {DEMO_OVERLAP_CONFLICT['Parcelle_Conflit']}<br>"
+            f"<b>Taux de chevauchement Shapely :</b> <span style='color:#D32F2F; font-weight:bold;'>{ov_pct}%</span><br>"
+            f"<b>Décision système :</b> Rejet automatique — <b>Paiement PSE bloqué</b>.<br>"
+            f"<hr style='margin:6px 0;'>"
+            f"<i style='font-size:12px;'>{DEMO_OVERLAP_CONFLICT['Motif']}</i><br>"
+            f"<a href='{ov_sat_url}' target='_blank' style='font-size:12px; color:#0D47A1; font-weight:bold;'>🛰️ Vérifier cette zone sur Copernicus Sentinel</a>"
+            f"</div>"
+        )
+        folium.Polygon(
+            locations=DEMO_OVERLAP_CONFLICT["Coords"],
+            color="#D32F2F",
+            weight=3,
+            dash_array="6, 6",
+            fill=True,
+            fill_color="#EF5350",
+            fill_opacity=0.45,
+            popup=folium.Popup(ov_html, max_width=320),
+            tooltip=f"🚫 Exemple Chevauchement Bloqué ({ov_pct}%)",
+        ).add_to(m)
+        folium.Marker(
+            location=[DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"]],
+            popup=folium.Popup(ov_html, max_width=320),
+            tooltip=f"🚫 Conflit Shapely ({ov_pct}%) — PSE bloqué",
+            icon=folium.Icon(color="darkred", icon="ban", prefix="fa"),
+        ).add_to(m)
+
     if show_radar:
         for al in DEMO_RADAR_ALERTS:
+            al_map_url = gmaps_link(al["Latitude"], al["Longitude"])
+            al_sat_url = sentinel_link(al["Latitude"], al["Longitude"], zoom=14)
             al_html = (
-                f"<div style='font-family:sans-serif; width:250px;'>"
+                f"<div style='font-family:sans-serif; width:275px;'>"
                 f"<h4 style='margin:0 0 6px 0; color:#D32F2F;'>🛰️ Alerte {al['ID Alerte']}</h4>"
+                f"<b>Zone :</b> {al['Zone']}<br>"
                 f"<b>Capteur :</b> {al['Confiance']}<br>"
                 f"<b>Date :</b> {al['Date Détection']}<br>"
                 f"<b>Surface :</b> {al['Surface Perturbée (ha)']} ha<br>"
-                f"<b>Action :</b> {al['Action Terrain']}"
+                f"<b>Action :</b> {al['Action Terrain']}<br>"
+                f"<hr style='margin:6px 0;'>"
+                f"<a href='{al_map_url}' target='_blank' style='font-size:12px;'>📍 Ouvrir dans Google Maps</a><br>"
+                f"<a href='{al_sat_url}' target='_blank' style='font-size:12px; color:#0D47A1; font-weight:bold;'>🛰️ Inspecter sur Copernicus Sentinel-1/2</a>"
                 f"</div>"
             )
             folium.Marker(
                 location=[al["Latitude"], al["Longitude"]],
-                popup=folium.Popup(al_html, max_width=280),
+                popup=folium.Popup(al_html, max_width=300),
                 tooltip=f"🛰️ Alerte Radar RADD : {al['ID Alerte']}",
                 icon=folium.Icon(color="red", icon="exclamation-triangle", prefix="fa"),
             ).add_to(m)
@@ -1826,6 +2092,7 @@ elif page == "map":
                 b64 = bytes_to_b64(ph["ImageBytes"])
                 img_tag = f"<img src='data:image/jpeg;base64,{b64}' style='width:100%; border-radius:6px; margin-bottom:6px;'/>"
             map_url = ph.get("Lien Carte") or gmaps_link(ph["Latitude"], ph["Longitude"])
+            sat_url = sentinel_link(ph["Latitude"], ph["Longitude"], zoom=15)
             p_html = (
                 f"<div style='font-family:sans-serif; width:265px;'>"
                 f"{img_tag}"
@@ -1833,7 +2100,8 @@ elif page == "map":
                 f"<b>Opérateur :</b> {ph.get('Opérateur', '-')}<br>"
                 f"<b>Espèce :</b> {ph.get('Espèce', '-')}<br>"
                 f"<b>Date EXIF :</b> {ph['Date EXIF']}<br>"
-                f"<a href='{map_url}' target='_blank' style='font-size:12px;'>📍 Voir sur Google Maps</a>"
+                f"<a href='{map_url}' target='_blank' style='font-size:12px;'>📍 Voir sur Google Maps</a><br>"
+                f"<a href='{sat_url}' target='_blank' style='font-size:12px; color:#0D47A1; font-weight:bold;'>🛰️ Vérifier sur Copernicus Sentinel</a>"
                 f"</div>"
             )
             folium.Marker(
@@ -1854,6 +2122,7 @@ elif page == "map":
         <span style="color:#F9A825;">■</span> Agriculture libre de déforestation (Sud)<br>
         <span style="color:#6A1B9A;">■</span> Régénération naturelle assistée (Sud)<br>
         <span style="color:#00695C;">■</span> Conservation forestière (Centre)<br>
+        <span style="color:#D32F2F;">▧</span> Exemple chevauchement bloqué (Shapely)<br>
         <span style="color:#0288D1;">📷</span> Photo Android (EXIF vérifié)<br>
         <span style="color:#D32F2F;">⚠️</span> Alerte Radar Sentinel-1 RADD
     </div>
@@ -1862,12 +2131,19 @@ elif page == "map":
     folium.LayerControl().add_to(m)
     st_folium(m, width=None, height=560)
 
-    st.subheader("Registre Spatial & Indicateurs Satellitaires")
+    st.subheader("Registre Spatial & Liens Directs Sentinel")
+    df_reg = pd.DataFrame(
+        [{k: v for k, v in r.items() if k != "Coords"} for r in st.session_state.inreach_records]
+    )
+    df_reg["Copernicus Sentinel"] = [
+        sentinel_link(r["Latitude"], r["Longitude"], zoom=14) for r in st.session_state.inreach_records
+    ]
     st.dataframe(
-        pd.DataFrame(
-            [{k: v for k, v in r.items() if k != "Coords"} for r in st.session_state.inreach_records]
-        ),
+        df_reg,
         use_container_width=True,
+        column_config={
+            "Copernicus Sentinel": st.column_config.LinkColumn("Vérification Satellite", display_text="🛰️ Ouvrir Sentinel")
+        },
     )
 
 
@@ -2056,12 +2332,36 @@ elif page == "pse":
     )
 
     with st.container(border=True):
-        st.markdown("**Ajustement dynamique des tranches de décaissement (Total = 100%)**")
+        st.markdown("**Ajustement dynamique des tranches de décaissement conditionnel (Total = 100%)**")
         cj1, cj2, cj3 = st.columns(3)
-        pct_j1 = cj1.slider("Jalon 1 — Délimitation & Plantation (J0) (%)", 10, 60, 30, step=5)
-        pct_j2 = cj2.slider("Jalon 2 — Reprise & Entretien (M+6) (%)", 10, 90 - pct_j1, min(30, 90 - pct_j1), step=5)
-        pct_j3 = 100 - pct_j1 - pct_j2
-        cj3.metric("Jalon 3 — Consolidation & Satellite (M+12)", f"{pct_j3}%", "Calculé automatiquement")
+
+        with cj1:
+            st.info(
+                "📌 **Rôle du filtre J0 :** Définit la part versée au démarrage après délimitation GPS "
+                "Garmin inReach (0% chevauchement) et dépôt du titre coutumier."
+            )
+            pct_j1 = st.slider("Jalon 1 — Délimitation & Plantation (J0) (%)", 10, 60, 30, step=5)
+
+        with cj2:
+            st.info(
+                "📌 **Rôle du filtre M+6 :** Définit la part libérée à 6 mois après réception des photos "
+                "Android EXIF via Starlink prouvant un taux de survie > 80%."
+            )
+            pct_j2 = st.slider(
+                "Jalon 2 — Reprise & Entretien (M+6) (%)",
+                10,
+                90 - pct_j1,
+                min(30, 90 - pct_j1),
+                step=5,
+            )
+
+        with cj3:
+            pct_j3 = 100 - pct_j1 - pct_j2
+            st.info(
+                "📌 **Solde automatique M+12 :** Part finale garantie uniquement après validation "
+                "satellitaire (0 alerte Radar Sentinel-1 RADD) et allométrie Chave et al."
+            )
+            st.metric("Jalon 3 — Consolidation & Satellite (M+12)", f"{pct_j3}%", "Calculé automatiquement")
 
     mode_pse = st.radio(
         "Base de calcul affichée dans le tableau des tranches :",
@@ -2124,7 +2424,7 @@ elif page == "pse":
 
 
 # ==============================================================================
-# PAGE 5 : ÉQUIPES, SÉGRÉGATION DES FONCTIONS & CHRONOGRAMME 5 ANS (NOUVELLE ABA)
+# PAGE 5 : ÉQUIPES, SÉGRÉGATION DES FONCTIONS & CHRONOGRAMME 5 ANS
 # ==============================================================================
 elif page == "teams":
     st.title("Organisation Opérationnelle — Équipes & Chronogramme (5 Ans)")
@@ -2475,9 +2775,10 @@ elif page == "field":
                         f"📍 GPS : `{ph['Latitude']}, {ph['Longitude']}` | 📅 {ph['Date EXIF']}"
                     )
                     link = ph.get("Lien Carte") or gmaps_link(ph["Latitude"], ph["Longitude"])
+                    sat_u = sentinel_link(ph["Latitude"], ph["Longitude"], zoom=15)
                     st.markdown(
                         f"✅ **{ph['Statut']}** — {ph['Commentaire']}"
-                        + (f"  \n[📍 Localiser cette photo sur la carte]({link})" if link else "")
+                        + (f"  \n[📍 Google Maps]({link})  |  [🛰️ Copernicus Sentinel]({sat_u})" if link else "")
                     )
 
 
@@ -2514,8 +2815,8 @@ elif page == "governance":
         st.success(f"Document **{new_doc.name}** chargé dans le coffre-fort de cette session de démonstration.")
 
     st.markdown("---")
-    st.subheader("📤 Export du Dossier d'Audit Complet (Excel 9 Onglets & CSV)")
-    excel_bytes = build_excel_export(
+    st.subheader("📤 Exports Excel Formatés (Centrés, Notes sur Titres & Liens Sentinel)")
+    excel_audit_bytes = build_excel_export(
         st.session_state.activities_df,
         st.session_state.inreach_records,
         st.session_state.photo_records,
@@ -2527,18 +2828,28 @@ elif page == "governance":
         part_ong,
         buffer_pct,
     )
+    excel_act_bytes = build_activities_excel(
+        st.session_state.activities_df,
+        taux_realisation,
+        horizon_ans,
+        allocation_pse,
+        part_ong,
+        buffer_pct,
+    )
 
     c_exp1, c_exp2 = st.columns(2)
     c_exp1.download_button(
-        label="📊 Télécharger le Rapport d'Audit Complet (.xlsx)",
-        data=excel_bytes,
-        file_name=f"Projet_Isoko_Modele_Audit_v3_1_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        label="📊 Télécharger le Rapport d'Audit Complet — 9 Onglets (.xlsx)",
+        data=excel_audit_bytes,
+        file_name=f"Projet_Isoko_Modele_Audit_v3_2_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
+        use_container_width=True,
     )
     c_exp2.download_button(
-        label="📄 Télécharger le Tableau des Activités (.csv)",
-        data=df_act.to_csv(index=False).encode("utf-8"),
-        file_name=f"Projet_Isoko_Activites_v3_1_{datetime.now().strftime('%Y%m%d')}.csv",
-        mime="text/csv",
+        label="📋 Télécharger le Tableau Synthétique des Activités (.xlsx)",
+        data=excel_act_bytes,
+        file_name=f"Projet_Isoko_Tableau_Activites_v3_2_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
     )
