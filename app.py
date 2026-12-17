@@ -22,13 +22,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.6)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.8)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v13"
+DATA_VERSION = "v15"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -1753,7 +1753,7 @@ MENU_ITEMS = [
 
 with st.sidebar:
     st.title("🌳 Projet Isoko Modèle")
-    st.caption("Concession 5220 — MRV & PSE (v3.6)")
+    st.caption("Concession 5220 — MRV & PSE (v3.8)")
     st.markdown("---")
     st.markdown("**Navigation** *(survolez un menu pour l'aide)*")
 
@@ -1967,9 +1967,38 @@ elif page == "map":
     )
 
     c_sat1, c_sat2, c_sat3 = st.columns(3)
-    c_sat1.metric("Alertes Radar RADD (Parcelles validées)", "0 alerte", "Intégrité 100% confirmée")
-    c_sat2.metric("Alertes Radar RADD (Périphérie)", f"{len(DEMO_RADAR_ALERTS)} alertes", "Patrouilles activées")
-    c_sat3.metric("NDVI Moyen Sentinel-2 (Forêt & Blocs)", "0,71", "+0,04 vs T0 (gain biomasse)")
+    c_sat1.metric(
+        "Alertes Radar RADD (Parcelles validées)",
+        "0 alerte",
+        "Intégrité 100% confirmée",
+        help=(
+            "Blocs et parcelles déjà contractualisés dans le programme PSE (bois-énergie, agroforesterie, "
+            "agriculture sans brûlis, RNA et noyau de conservation) ayant passé l'audit MRV (polygone Garmin inReach, "
+            "0% chevauchement Shapely et titre coutumier). « 0 alerte » confirme qu'aucune coupe illégale ni brûlis "
+            "n'a été détecté par le radar Sentinel-1 à l'intérieur des zones rémunérées — condition requise pour "
+            "libérer le Jalon 3 (M+12)."
+        ),
+    )
+    c_sat2.metric(
+        "Alertes Radar RADD (Périphérie)",
+        f"{len(DEMO_RADAR_ALERTS)} alertes",
+        "Patrouilles activées",
+        help=(
+            "Zones forestières situées en dehors des parcelles contractualisées (bordures de la concession ou zones "
+            "tampons). Ces alertes prouvent que le radar Sentinel-1 détecte les pressions réelles à proximité (coupe "
+            "makala au Nord, brûlis au Sud), permettant de dépêcher les patrouilles communautaires de manière "
+            "préventive avant toute atteinte aux blocs PSE validés."
+        ),
+    )
+    c_sat3.metric(
+        "NDVI Moyen Sentinel-2 (Forêt & Blocs)",
+        "0,71",
+        "+0,04 vs T0 (gain biomasse)",
+        help=(
+            "Indice de végétation normalisé (0 à 1) mesuré par Sentinel-2. Une forêt dense intacte affiche 0,80–0,86 ; "
+            "une plantation jeune progresse de ~0,55–0,65 (An 1) vers 0,75–0,80 (Ans 3–5), confirmant la reprise végétale."
+        ),
+    )
 
     # Explication technique de la perceptibilité satellitaire
     with st.expander("🛰️ Comment fonctionne la vérification satellitaire Sentinel-1 / Sentinel-2 sur Isoko ?"):
@@ -2008,7 +2037,7 @@ elif page == "map":
                     "🌲 Ouvrir Global Forest Watch",
                     gfw_link(al["Latitude"], al["Longitude"], zoom=14),
                     use_container_width=True,
-                    help="Ouvre Global Forest Watch sur cette zone pour suivre les alertes RADD et la perte forestière (uploadez le même fichier .geojson pour recevoir des alertes par e-mail).",
+                    help="Mode d'emploi Global Forest Watch (3 étapes) : 1) Téléchargez le fichier .geojson ci-dessous. 2) Ouvrez Global Forest Watch et cliquez sur l'onglet ANALYSE (ANALYSIS) à côté de Légende dans le panneau gauche. 3) Choisissez « Dessiner ou importer une forme » (Draw or upload shape) puis « Importer un fichier » (Upload) pour charger le .geojson et suivre la déforestation.",
                 )
                 al_geojson = build_single_geojson(
                     al["ID Alerte"],
@@ -2045,7 +2074,7 @@ elif page == "map":
                 "🌲 Ouvrir Global Forest Watch",
                 gfw_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=13),
                 use_container_width=True,
-                help="Ouvre Global Forest Watch sur cette zone pour analyser l'historique de déforestation.",
+                help="Mode d'emploi Global Forest Watch (3 étapes) : 1) Téléchargez le fichier .geojson ci-dessous. 2) Dans Global Forest Watch, cliquez sur l'onglet ANALYSE (ANALYSIS) dans le panneau gauche. 3) Choisissez « Dessiner ou importer une forme » (Draw or upload shape) puis « Importer un fichier » (Upload) pour charger ce polygone.",
             )
             ov_geojson = build_single_geojson(
                 DEMO_OVERLAP_CONFLICT["Nom"],
@@ -2078,7 +2107,7 @@ elif page == "map":
                 "🌲 Global Forest Watch (Isoko)",
                 gfw_link(-3.68, 19.58, zoom=10),
                 use_container_width=True,
-                help="Ouvre Global Forest Watch sur toute la Concession 5220. Chargez ensuite le fichier .geojson ci-dessous pour activer la veille automatique de déforestation.",
+                help="Mode d'emploi Global Forest Watch (3 étapes) : 1) Téléchargez « Toutes les zones (.geojson) » ci-dessous. 2) Dans Global Forest Watch, cliquez sur l'onglet ANALYSE (ANALYSIS) à côté de Légende dans le panneau gauche. 3) Choisissez « Dessiner ou importer une forme » (Draw or upload shape) puis « Importer un fichier » (Upload) pour importer toutes les zones et activer les alertes automatiques.",
             )
             st.download_button(
                 "📦 Toutes les zones (.geojson)",
@@ -2091,9 +2120,12 @@ elif page == "map":
             )
 
     st.info(
-        "💡 **Astuce Copernicus & Global Forest Watch (avec le même `.geojson`) :**\n"
-        "- **Copernicus Browser :** Cliquez sur **📐 Zone circonscrite (.geojson)**, ouvrez Copernicus, puis cliquez sur l'icône **pentagone (⬠)** en haut à droite (2e bouton sous `i`) → **Upload (↑)**.\n"
-        "- **Global Forest Watch (Suivi Déforestation Automatique) :** Ouvrez **🌲 Global Forest Watch**, cliquez sur **Analyze / Upload** dans le panneau gauche et importez ce même `.geojson` pour calculer la perte forestière historique et activer les **alertes RADD automatiques par e-mail**."
+        "💡 **Mode d'emploi — Importer la zone `.geojson` dans Copernicus & Global Forest Watch :**\n"
+        "- **Copernicus Browser (Sentinel-1/2) :** Téléchargez le fichier **📐 Zone circonscrite (.geojson)** (ou **📦 Toutes les zones**), ouvrez Copernicus, puis cliquez sur l'icône **pentagone (⬠)** en haut à droite (2e bouton sous `i`) → **Upload (↑)**.\n"
+        "- **Global Forest Watch (Déforestation & Alertes RADD) :** Téléchargez le même fichier **`.geojson`**, ouvrez **🌲 Global Forest Watch**, puis dans le panneau blanc à gauche :\n"
+        "  1. Cliquez sur l'onglet **ANALYSE** (*ANALYSIS*, à côté de *Légende*).\n"
+        "  2. Choisissez **« Dessiner ou importer une forme »** (*Draw or upload shape* / *Desenhar ou carregar forma*).\n"
+        "  3. Cliquez sur **« Importer un fichier »** (*Upload* / *Carregar ficheiro*) et sélectionnez le `.geojson` : les polygones s'affichent immédiatement avec le calcul de perte forestière (2001–2025) et l'option **Enregistrer la zone** pour recevoir les alertes automatiques par e-mail."
     )
     chk1, chk2 = st.columns(2)
     show_radar = chk1.checkbox("🛰️ Afficher la couche d'alertes Radar Sentinel-1 RADD (périphérie)", value=True)
@@ -3005,7 +3037,7 @@ elif page == "governance":
     c_exp1.download_button(
         label="📊 Télécharger le Rapport d'Audit Complet — 9 Onglets (.xlsx)",
         data=excel_audit_bytes,
-        file_name=f"Projet_Isoko_Modele_Audit_v3_6_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v3_8_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         use_container_width=True,
@@ -3013,7 +3045,7 @@ elif page == "governance":
     c_exp2.download_button(
         label="📋 Télécharger le Tableau Synthétique des Activités (.xlsx)",
         data=excel_act_bytes,
-        file_name=f"Projet_Isoko_Tableau_Activites_v3_6_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Tableau_Activites_v3_8_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
