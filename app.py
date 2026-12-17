@@ -22,13 +22,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.5)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.6)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v12"
+DATA_VERSION = "v13"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -933,6 +933,15 @@ def sentinel_link(lat, lon, zoom=15):
     return f"https://browser.dataspace.copernicus.eu/?zoom={zoom}&lat={lat}&lng={lon}"
 
 
+def gfw_link(lat, lon, zoom=13):
+    """Génère un lien direct vers Global Forest Watch centré sur la coordonnée (lat, lon)."""
+    if lat is None or lon is None:
+        return "https://www.globalforestwatch.org/map/"
+    payload = json.dumps({"center": {"lat": round(lat, 5), "lng": round(lon, 5)}, "zoom": zoom})
+    b64 = base64.b64encode(payload.encode("utf-8")).decode("utf-8")
+    return f"https://www.globalforestwatch.org/map/?map={b64}"
+
+
 def circle_to_geojson_coords(lat, lon, radius_m=450, num_pts=28):
     """Crée un polygone circulaire circonscrit (GeoJSON [lon, lat]) autour d'un point GPS."""
     d_lat = radius_m / 111132.954
@@ -1744,7 +1753,7 @@ MENU_ITEMS = [
 
 with st.sidebar:
     st.title("🌳 Projet Isoko Modèle")
-    st.caption("Concession 5220 — MRV & PSE (v3.5)")
+    st.caption("Concession 5220 — MRV & PSE (v3.6)")
     st.markdown("---")
     st.markdown("**Navigation** *(survolez un menu pour l'aide)*")
 
@@ -1995,6 +2004,12 @@ elif page == "map":
                     sentinel_link(al["Latitude"], al["Longitude"], zoom=15),
                     use_container_width=True,
                 )
+                st.link_button(
+                    "🌲 Ouvrir Global Forest Watch",
+                    gfw_link(al["Latitude"], al["Longitude"], zoom=14),
+                    use_container_width=True,
+                    help="Ouvre Global Forest Watch sur cette zone pour suivre les alertes RADD et la perte forestière (uploadez le même fichier .geojson pour recevoir des alertes par e-mail).",
+                )
                 al_geojson = build_single_geojson(
                     al["ID Alerte"],
                     circle_to_geojson_coords(al["Latitude"], al["Longitude"], radius_m=450),
@@ -2026,6 +2041,12 @@ elif page == "map":
                 sentinel_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=14),
                 use_container_width=True,
             )
+            st.link_button(
+                "🌲 Ouvrir Global Forest Watch",
+                gfw_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=13),
+                use_container_width=True,
+                help="Ouvre Global Forest Watch sur cette zone pour analyser l'historique de déforestation.",
+            )
             ov_geojson = build_single_geojson(
                 DEMO_OVERLAP_CONFLICT["Nom"],
                 latlon_poly_to_geojson_coords(DEMO_OVERLAP_CONFLICT["Coords"]),
@@ -2053,6 +2074,12 @@ elif page == "map":
             all_geo = build_all_zones_geojson(
                 st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT
             )
+            st.link_button(
+                "🌲 Global Forest Watch (Isoko)",
+                gfw_link(-3.68, 19.58, zoom=10),
+                use_container_width=True,
+                help="Ouvre Global Forest Watch sur toute la Concession 5220. Chargez ensuite le fichier .geojson ci-dessous pour activer la veille automatique de déforestation.",
+            )
             st.download_button(
                 "📦 Toutes les zones (.geojson)",
                 data=all_geo,
@@ -2064,9 +2091,9 @@ elif page == "map":
             )
 
     st.info(
-        "💡 **Astuce Copernicus Browser :** Le portail européen ne permet pas d'afficher un pin via un simple lien URL. "
-        "Pour voir la **zone circonscrite exacte** sur l'image satellite, cliquez sur **📐 Zone circonscrite (.geojson)** "
-        "puis **glissez-déposez le fichier directement sur la carte Copernicus** (ou utilisez l'icône pentagone ⬠ en haut à droite)."
+        "💡 **Astuce Copernicus & Global Forest Watch (avec le même `.geojson`) :**\n"
+        "- **Copernicus Browser :** Cliquez sur **📐 Zone circonscrite (.geojson)**, ouvrez Copernicus, puis cliquez sur l'icône **pentagone (⬠)** en haut à droite (2e bouton sous `i`) → **Upload (↑)**.\n"
+        "- **Global Forest Watch (Suivi Déforestation Automatique) :** Ouvrez **🌲 Global Forest Watch**, cliquez sur **Analyze / Upload** dans le panneau gauche et importez ce même `.geojson` pour calculer la perte forestière historique et activer les **alertes RADD automatiques par e-mail**."
     )
     chk1, chk2 = st.columns(2)
     show_radar = chk1.checkbox("🛰️ Afficher la couche d'alertes Radar Sentinel-1 RADD (périphérie)", value=True)
@@ -2180,7 +2207,8 @@ elif page == "map":
                 f"<b>Action terrain :</b> {al['Action Terrain']}<br>"
                 f"<hr style='margin:6px 0;'>"
                 f"<a href='{al_map_url}' target='_blank' style='font-size:12px;'>📍 Ouvrir le pin exact sur Google Maps</a><br>"
-                f"<a href='{al_sat_url}' target='_blank' style='font-size:12px; color:#0D47A1; font-weight:bold;'>🛰️ Centrer sur Copernicus Sentinel (point au centre)</a>"
+                f"<a href='{al_sat_url}' target='_blank' style='font-size:12px; color:#0D47A1; font-weight:bold;'>🛰️ Centrer sur Copernicus Sentinel (point au centre)</a><br>"
+                f"<a href='{gfw_link(al['Latitude'], al['Longitude'], zoom=14)}' target='_blank' style='font-size:12px; color:#1B5E20; font-weight:bold;'>🌲 Suivre sur Global Forest Watch (Déforestation)</a>"
                 f"</div>"
             )
             # Cercle rouge visible matérialisant le périmètre de la perturbation détectée par radar
@@ -2977,7 +3005,7 @@ elif page == "governance":
     c_exp1.download_button(
         label="📊 Télécharger le Rapport d'Audit Complet — 9 Onglets (.xlsx)",
         data=excel_audit_bytes,
-        file_name=f"Projet_Isoko_Modele_Audit_v3_5_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v3_6_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         use_container_width=True,
@@ -2985,7 +3013,7 @@ elif page == "governance":
     c_exp2.download_button(
         label="📋 Télécharger le Tableau Synthétique des Activités (.xlsx)",
         data=excel_act_bytes,
-        file_name=f"Projet_Isoko_Tableau_Activites_v3_5_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Tableau_Activites_v3_6_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
