@@ -22,13 +22,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.4)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.5)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v11"
+DATA_VERSION = "v12"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -1744,7 +1744,7 @@ MENU_ITEMS = [
 
 with st.sidebar:
     st.title("🌳 Projet Isoko Modèle")
-    st.caption("Concession 5220 — MRV & PSE (v3.4)")
+    st.caption("Concession 5220 — MRV & PSE (v3.5)")
     st.markdown("---")
     st.markdown("**Navigation** *(survolez un menu pour l'aide)*")
 
@@ -2007,7 +2007,7 @@ elif page == "map":
                     mime="application/geo+json",
                     key=f"dl_geo_al_{idx}",
                     use_container_width=True,
-                    help="Glissez-déposez ce fichier dans Copernicus Browser pour afficher le périmètre exact de l'alerte.",
+                    help="Mode d'emploi Copernicus Browser (3 étapes) : 1) Cliquez ici pour télécharger le fichier .geojson. 2) Ouvrez Copernicus Sentinel avec le bouton ci-dessus. 3) Dans Copernicus, cliquez sur l'icône pentagone (⬠) en haut à droite (2e bouton sous 'i') puis sur Upload (↑) pour charger ce fichier : le périmètre exact de l'alerte s'affiche aussitôt sur l'image satellite.",
                 )
 
     # Calcul exact du chevauchement de démonstration avec Shapely
@@ -2038,7 +2038,7 @@ elif page == "map":
                 mime="application/geo+json",
                 key="dl_geo_ov",
                 use_container_width=True,
-                help="Glissez-déposez ce fichier dans Copernicus Browser pour afficher le polygone en conflit.",
+                help="Mode d'emploi Copernicus Browser (3 étapes) : 1) Cliquez ici pour télécharger le fichier .geojson. 2) Ouvrez Copernicus Sentinel avec le bouton ci-dessus. 3) Dans Copernicus, cliquez sur l'icône pentagone (⬠) en haut à droite (2e bouton sous 'i') puis sur Upload (↑) pour charger ce fichier : le polygone en conflit s'affiche aussitôt sur l'image satellite.",
             )
 
     with ca4:
@@ -2060,7 +2060,7 @@ elif page == "map":
                 mime="application/geo+json",
                 key="dl_geo_all",
                 use_container_width=True,
-                help="Télécharge toutes les parcelles + alertes à glisser-déposer d'un coup dans Copernicus Browser.",
+                help="Mode d'emploi Copernicus Browser (3 étapes) : 1) Cliquez ici pour télécharger toutes les parcelles et alertes (.geojson). 2) Ouvrez Copernicus Browser. 3) Cliquez sur l'icône pentagone (⬠) en haut à droite (2e bouton sous 'i') puis sur Upload (↑) pour afficher simultanément toute la Concession 5220 sur l'image satellite.",
             )
 
     st.info(
@@ -2977,7 +2977,7 @@ elif page == "governance":
     c_exp1.download_button(
         label="📊 Télécharger le Rapport d'Audit Complet — 9 Onglets (.xlsx)",
         data=excel_audit_bytes,
-        file_name=f"Projet_Isoko_Modele_Audit_v3_4_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v3_5_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         use_container_width=True,
@@ -2985,7 +2985,7 @@ elif page == "governance":
     c_exp2.download_button(
         label="📋 Télécharger le Tableau Synthétique des Activités (.xlsx)",
         data=excel_act_bytes,
-        file_name=f"Projet_Isoko_Tableau_Activites_v3_4_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Tableau_Activites_v3_5_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
