@@ -1,8 +1,9 @@
 import base64
+import hashlib
 import io
 import math
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timezone
 
 import folium
 import pandas as pd
@@ -20,13 +21,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV Concession 5220 (v2)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.1)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v5"
+DATA_VERSION = "v8"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -43,7 +44,20 @@ CONCESSION_INFO = {
     "Population estimée": "98 384 hab.",
     "Faune clé": "Éléphants, Bonobos, Buffles de forêt",
     "Moteurs de déforestation": "Agriculture sur brûlis (Sud - axe Kasai) & Makala (Nord - axe Lukénie)",
-    "Référence allométrique": "Chave et al. (2014) — Forêts tropicales du Bassin du Congo",
+    "Référence allométrique": "Chave et al. (2014) — Forêts tropicales du Bassin du Congo (Tier 3)",
+    "Connectivité Terrain": "Terminaux Starlink (Oshwe, Isoko Nord, Yuki Sud) + Garmin inReach",
+    "Dispositif Humain": "48 permanents (ségrégation Implémentation / MRV) + 250–400 opérateurs communautaires",
+}
+
+SPECIES_WOOD_DENSITY = {
+    "Acacia auriculiformis (Bois-énergie)": 0.60,
+    "Theobroma cacao (Cacao sous ombrage)": 0.42,
+    "Elaeis guineensis (Palmier sélectionné)": 0.45,
+    "Leucaena leucocephala (Haies vives)": 0.56,
+    "Millettia laurentii (Wenge — RNA)": 0.78,
+    "Inga edulis (Arbre d'ombrage)": 0.52,
+    "Musanga cecropioides (Parasolier — RNA)": 0.28,
+    "Pericopsis elata (Afrormosia — Essences locales)": 0.64,
 }
 
 BOUNDS = {"lat_min": -4.02, "lat_max": -3.38, "lon_min": 19.38, "lon_max": 19.86}
@@ -397,59 +411,71 @@ DEMO_RADAR_ALERTS = [
 
 DEFAULT_BIOMETRIC_TRACKING = [
     {
-        "Code Parcelle": "ISO-PEP-01",
-        "Activité": "Pépinière communautaire (Bois-énergie / Agroforesterie)",
-        "Zone": "Nord concession",
-        "Opérateur (ONG / Famille)": "ONG Forêt Verte Oshwe — Jean-Paul M.",
-        "Espèce principale": "Acacia auriculiformis (Plants en sachet)",
-        "Date plantation / semis": "2026-04-05",
-        "Hauteur J0 (cm)": 12,
-        "Hauteur M+3 (cm)": 38,
-        "Hauteur M+6 (cm)": 75,
-        "Hauteur M+12 (cm)": 145,
-        "Taux survie (%)": 94,
-        "Observation terrain": "Plants vigoureux prêts pour repiquage en bloc bois-énergie.",
-    },
-    {
         "Code Parcelle": "ISO-BE-05",
-        "Activité": "Boisement ou reboisement à vocation bois-énergie",
+        "Activité": "Boisement bois-énergie",
         "Zone": "Nord concession",
         "Opérateur (ONG / Famille)": "ONG Forêt Verte Oshwe — Équipe Bindja",
-        "Espèce principale": "Acacia auriculiformis",
-        "Date plantation / semis": "2026-04-12",
+        "Espèce principale": "Acacia auriculiformis (Bois-énergie)",
+        "Date plantation": "2026-04-12",
+        "Densité bois ρ (g/cm³)": 0.60,
+        "Arbres plantés/ha": 1100,
+        "Taux survie (%)": 91,
         "Hauteur J0 (cm)": 35,
         "Hauteur M+3 (cm)": 95,
         "Hauteur M+6 (cm)": 185,
         "Hauteur M+12 (cm)": 340,
-        "Taux survie (%)": 91,
+        "DAP M+12 (cm)": 6.2,
         "Observation terrain": "Croissance rapide confirmée sur sol sablonneux dégradé (Isoko).",
+    },
+    {
+        "Code Parcelle": "ISO-BE-06",
+        "Activité": "Boisement bois-énergie",
+        "Zone": "Nord concession",
+        "Opérateur (ONG / Famille)": "ONG Action Climat Lukénie — Oshwe",
+        "Espèce principale": "Acacia auriculiformis (Bois-énergie)",
+        "Date plantation": "2026-04-25",
+        "Densité bois ρ (g/cm³)": 0.60,
+        "Arbres plantés/ha": 1100,
+        "Taux survie (%)": 92,
+        "Hauteur J0 (cm)": 32,
+        "Hauteur M+3 (cm)": 90,
+        "Hauteur M+6 (cm)": 178,
+        "Hauteur M+12 (cm)": 325,
+        "DAP M+12 (cm)": 5.9,
+        "Observation terrain": "Désherbage mécanique assuré par les cultures intercalaires.",
     },
     {
         "Code Parcelle": "ISO-AGF-02",
         "Activité": "Agroforesterie",
         "Zone": "Sud concession",
         "Opérateur (ONG / Famille)": "Groupement Familial Yuki — Maman Marie K.",
-        "Espèce principale": "Theobroma cacao (Cacao) + Ombrage Inga",
-        "Date plantation / semis": "2026-05-10",
+        "Espèce principale": "Theobroma cacao (Cacao sous ombrage)",
+        "Date plantation": "2026-05-10",
+        "Densité bois ρ (g/cm³)": 0.42,
+        "Arbres plantés/ha": 250,
+        "Taux survie (%)": 89,
         "Hauteur J0 (cm)": 40,
         "Hauteur M+3 (cm)": 65,
         "Hauteur M+6 (cm)": 110,
         "Hauteur M+12 (cm)": 175,
-        "Taux survie (%)": 89,
-        "Observation terrain": "Association réussie avec manioc en première année.",
+        "DAP M+12 (cm)": 3.8,
+        "Observation terrain": "Association réussie avec manioc et arbres d'ombrage Inga.",
     },
     {
         "Code Parcelle": "ISO-AGF-04",
         "Activité": "Agroforesterie",
         "Zone": "Nord concession",
         "Opérateur (ONG / Famille)": "Groupement Familial Nongenzale — B. Ilunga",
-        "Espèce principale": "Elaeis guineensis (Palmier sélectionné) + Arachide",
-        "Date plantation / semis": "2026-07-20",
+        "Espèce principale": "Inga edulis (Arbre d'ombrage)",
+        "Date plantation": "2026-07-20",
+        "Densité bois ρ (g/cm³)": 0.52,
+        "Arbres plantés/ha": 250,
+        "Taux survie (%)": 93,
         "Hauteur J0 (cm)": 55,
         "Hauteur M+3 (cm)": 82,
         "Hauteur M+6 (cm)": 125,
-        "Hauteur M+12 (cm)": 210,
-        "Taux survie (%)": 93,
+        "Hauteur M+12 (cm)": 240,
+        "DAP M+12 (cm)": 5.1,
         "Observation terrain": "Bon enracinement ; entretien mécanique sans brûlis.",
     },
     {
@@ -457,13 +483,16 @@ DEFAULT_BIOMETRIC_TRACKING = [
         "Activité": "Agriculture libre de déforestation",
         "Zone": "Sud concession",
         "Opérateur (ONG / Famille)": "Coopérative Yuki-Ngolo — P. Kabongo",
-        "Espèce principale": "Manioc amélioré + Haies vives Leucaena",
-        "Date plantation / semis": "2026-06-15",
+        "Espèce principale": "Leucaena leucocephala (Haies vives)",
+        "Date plantation": "2026-06-15",
+        "Densité bois ρ (g/cm³)": 0.56,
+        "Arbres plantés/ha": 120,
+        "Taux survie (%)": 96,
         "Hauteur J0 (cm)": 20,
         "Hauteur M+3 (cm)": 78,
         "Hauteur M+6 (cm)": 150,
         "Hauteur M+12 (cm)": 220,
-        "Taux survie (%)": 96,
+        "DAP M+12 (cm)": 4.4,
         "Observation terrain": "Rendement manioc +35% sans défrichement de forêt primaire.",
     },
     {
@@ -471,13 +500,16 @@ DEFAULT_BIOMETRIC_TRACKING = [
         "Activité": "Régénération naturelle assistée",
         "Zone": "Sud concession",
         "Opérateur (ONG / Famille)": "ONG Développement Durable Mai-Ndombe",
-        "Espèce principale": "Millettia laurentii (Wenge) & Musanga (Repousse)",
-        "Date plantation / semis": "2026-08-05",
+        "Espèce principale": "Millettia laurentii (Wenge — RNA)",
+        "Date plantation": "2026-08-05",
+        "Densité bois ρ (g/cm³)": 0.78,
+        "Arbres plantés/ha": 400,
+        "Taux survie (%)": 88,
         "Hauteur J0 (cm)": 45,
         "Hauteur M+3 (cm)": 88,
         "Hauteur M+6 (cm)": 140,
         "Hauteur M+12 (cm)": 245,
-        "Taux survie (%)": 88,
+        "DAP M+12 (cm)": 5.4,
         "Observation terrain": "Dégagement des lianes effectué ; protection anti-feux active.",
     },
 ]
@@ -517,24 +549,284 @@ MAKALA_TRANSITION_AGR = [
     },
 ]
 
-PSE_MILESTONES = [
+# ==============================================================================
+# DONNÉES ÉQUIPES, SÉGRÉGATION DES FONCTIONS & CHRONOGRAMME 5 ANS (NOUVELLE ABA)
+# ==============================================================================
+DEFAULT_TEAMS_DATA = [
     {
-        "Jalon": "Jalon 1 — Délimitation & Plantation (J0)",
-        "Part Paiement (%)": 30,
-        "Preuve MRV Exigée": "Polygone Garmin inReach validé (0% chevauchement Shapely) + Titre coutumier",
-        "Statut Vérification": "Validé sur 3 730 ha",
+        "Pôle": "Coordination, PSE & Logistique",
+        "Fonction": "Directeur de Projet",
+        "Effectif": 1,
+        "Affectation": "Base Oshwe / Kinshasa",
+        "Mission Principale": "Pilotage global, relations bailleurs PAY4FOREST, autorités locales et validation budgétaire.",
     },
     {
-        "Jalon": "Jalon 2 — Reprise & Entretien (M+6)",
-        "Part Paiement (%)": 30,
-        "Preuve MRV Exigée": "Photos Android EXIF géolocalisées + Taux de survie biométrique > 80%",
-        "Statut Vérification": "En cours (Survie moy. 91,8%)",
+        "Pôle": "Coordination, PSE & Logistique",
+        "Fonction": "Coordinateur des Opérations (Nord / Sud)",
+        "Effectif": 1,
+        "Affectation": "Concession 5220 (Nord & Sud)",
+        "Mission Principale": "Planification hebdomadaire terrain, suivi des objectifs d'hectares et encadrement des ONG locales.",
     },
     {
-        "Jalon": "Jalon 3 — Consolidation & Satellite (M+12)",
-        "Part Paiement (%)": 40,
-        "Preuve MRV Exigée": "0 alerte Radar Sentinel-1 RADD + Hausse NDVI Sentinel-2 confirmée",
-        "Statut Vérification": "Programmé (T4 2027)",
+        "Pôle": "Coordination, PSE & Logistique",
+        "Fonction": "Responsable Administratif & Paiements PSE",
+        "Effectif": 1,
+        "Affectation": "Base Oshwe / Isoko",
+        "Mission Principale": "Trésorerie, contrats ONG (2/3) & familles (1/3), décaissement des jalons PSE après validation MRV.",
+    },
+    {
+        "Pôle": "Coordination, PSE & Logistique",
+        "Fonction": "Technicien Logistique, Solaire & Starlink",
+        "Effectif": 1,
+        "Affectation": "Bases Nord & Sud",
+        "Mission Principale": "Maintenance des 3 terminaux Starlink (bases solaires 48V), parc motos/4x4 et intrants pépinières.",
+    },
+    {
+        "Pôle": "Coordination, PSE & Logistique",
+        "Fonction": "Chauffeurs / Pilotes Fluviaux",
+        "Effectif": 2,
+        "Affectation": "Axes Lukénie & Kasai",
+        "Mission Principale": "Transport des plants, équipements et équipes entre Oshwe, Isoko, Bindja et Yuki.",
+    },
+    {
+        "Pôle": "Implémentation — Bois-Énergie & Pépinières",
+        "Fonction": "Ingénieur Forestier",
+        "Effectif": 1,
+        "Affectation": "Nord (9 000 ha)",
+        "Mission Principale": "Supervision technique des plantations d'Acacia auriculiformis et suivi phytosanitaire.",
+    },
+    {
+        "Pôle": "Implémentation — Bois-Énergie & Pépinières",
+        "Fonction": "Techniciens Pépiniéristes",
+        "Effectif": 3,
+        "Affectation": "Pépinière Centrale Oshwe / Isoko",
+        "Mission Principale": "Production de 120 000 à 500 000 plants/an (Acacia, cacao, essences locales) et gestion de l'irrigation.",
+    },
+    {
+        "Pôle": "Implémentation — Bois-Énergie & Pépinières",
+        "Fonction": "Moniteurs Forestiers Terrain",
+        "Effectif": 8,
+        "Affectation": "Nord (Isoko, Bindja, Oshwe, Iyembe)",
+        "Mission Principale": "Encadrement direct des équipes communautaires (ONG & familles) lors du piquetage et de la plantation.",
+    },
+    {
+        "Pôle": "Implémentation — Agroforesterie & Agri. Durable",
+        "Fonction": "Ingénieurs Agronomes",
+        "Effectif": 2,
+        "Affectation": "1 Sud (Yuki) / 1 Nord (Oshwe)",
+        "Mission Principale": "Déploiement des systèmes cacao/palmier/manioc et itinéraires agricoles sans brûlis (15 200 ha).",
+    },
+    {
+        "Pôle": "Implémentation — Agroforesterie & Agri. Durable",
+        "Fonction": "Vulgarisateurs Agricoles",
+        "Effectif": 8,
+        "Affectation": "4 Sud / 4 Nord",
+        "Mission Principale": "Formation des groupements familiaux aux cultures intercalaires et pratiques agricoles durables.",
+    },
+    {
+        "Pôle": "Implémentation — RNA, Conservation & Makala",
+        "Fonction": "Technicien AGR & Efficacité Énergétique",
+        "Effectif": 1,
+        "Affectation": "Nord & 32 villages Batito-Sud",
+        "Mission Principale": "Déploiement des fours Casamance, foyers améliorés, apiculture et filières PFNL (transition Années 1–5).",
+    },
+    {
+        "Pôle": "Implémentation — RNA, Conservation & Makala",
+        "Fonction": "Écogardes / Patrouilleurs Communautaires",
+        "Effectif": 8,
+        "Affectation": "Massif Central & Zone RNA (Sud)",
+        "Mission Principale": "Surveillance anti-feux, entretien des pare-feux RNA et intervention rapide sur alertes Radar RADD.",
+    },
+    {
+        "Pôle": "Contrôle Indépendant (MRV & Gouvernance)",
+        "Fonction": "Spécialiste SIG, Satellite & MRV",
+        "Effectif": 1,
+        "Affectation": "Base Isoko / Plateforme Cloud",
+        "Mission Principale": "Contrôle anti-chevauchement Shapely, analyse Sentinel-1/2, allométrie Chave et al. et audits bailleurs.",
+    },
+    {
+        "Pôle": "Contrôle Indépendant (MRV & Gouvernance)",
+        "Fonction": "Agents de Vérification MRV (Indépendants)",
+        "Effectif": 6,
+        "Affectation": "3 Nord / 3 Sud",
+        "Mission Principale": "Relevés Garmin inReach, photos Android EXIF, mesures DAP/Hauteur (PSP) et envoi via Starlink.",
+    },
+    {
+        "Pôle": "Contrôle Indépendant (MRV & Gouvernance)",
+        "Fonction": "Agents Sociaux & Fonciers (§7.1 – §7.3)",
+        "Effectif": 4,
+        "Affectation": "Groupement Batito-Sud (32 villages)",
+        "Mission Principale": "Suivi CLIP, cartographie participative, collecte des titres coutumiers et médiation communautaire.",
+    },
+]
+
+SEGREGATION_MATRIX = [
+    {
+        "Activité PAY4FOREST": "Pépinière & Bois-Énergie (Nord)",
+        "Équipe d'Implémentation": "Ing. Forestier + Pépiniéristes + Moniteurs + ONG",
+        "Équipe de Contrôle Indépendant": "Agents MRV Nord + Spécialiste SIG",
+        "Preuve Obligatoire pour Déblocage PSE": "Polygone inReach (0% chevauchement Shapely) + Photos EXIF Starlink + Survie > 80% (M+6).",
+    },
+    {
+        "Activité PAY4FOREST": "Agroforesterie & Agri. sans Déforestation",
+        "Équipe d'Implémentation": "Ing. Agronomes + Vulgarisateurs + Familles",
+        "Équipe de Contrôle Indépendant": "Agents MRV Sud/Nord + Agents Fonciers",
+        "Preuve Obligatoire pour Déblocage PSE": "Titre coutumier (§7.3) + Photos EXIF géolocalisées + Absence de brûlis (Sentinel-2).",
+    },
+    {
+        "Activité PAY4FOREST": "RNA & Conservation Forestière",
+        "Équipe d'Implémentation": "Technicien AGR + Écogardes communautaires",
+        "Équipe de Contrôle Indépendant": "Spécialiste SIG & MRV + Agents MRV",
+        "Preuve Obligatoire pour Déblocage PSE": "0 alerte Radar Sentinel-1 RADD + PV patrouille + Mesures DAP/Hauteur Chave et al. (M+12).",
+    },
+    {
+        "Activité PAY4FOREST": "Plan de Transition Makala (AGR)",
+        "Équipe d'Implémentation": "Technicien AGR & Énergie",
+        "Équipe de Contrôle Indépendant": "Agents Sociaux + Responsable PSE",
+        "Preuve Obligatoire pour Déblocage PSE": "PV de remise des fours Casamance + Photos EXIF d'utilisation effective transmises via Starlink.",
+    },
+]
+
+TIMELINE_PHASES = [
+    {
+        "Phase": "Phase 0 : Préparation & Gouvernance",
+        "Période": "Mois 1 – 3 (T1 An 1)",
+        "Début": "2026-01-01",
+        "Fin": "2026-03-31",
+        "Objectif Surfaces": "Installation bases",
+        "Actions d'Implémentation": "Installation bases solaires + 3 terminaux Starlink ; mise en place pépinière centrale (Oshwe/Isoko) ; recrutement des 48 permanents.",
+        "Actions de Contrôle MRV & PSE": "Actualisation CLIP (§7.1), cartographie participative des clans et collecte des premiers titres coutumiers (§7.3).",
+    },
+    {
+        "Phase": "Phase 1 : Déploiement Pilote",
+        "Période": "Mois 4 – 12 (An 1)",
+        "Début": "2026-04-01",
+        "Fin": "2026-12-31",
+        "Objectif Surfaces": "5 000 ha cumulés",
+        "Actions d'Implémentation": "Plantations pilotes Bois-énergie (Nord) et Agroforesterie (Sud) ; distribution des premiers fours Casamance et cultures intercalaires.",
+        "Actions de Contrôle MRV & PSE": "Relevés inReach + contrôle Shapely ; Paiement Jalon 1 (30%) à J0 et Jalon 2 (30%) à M+6 sur photos EXIF Starlink.",
+    },
+    {
+        "Phase": "Phase 2 : Passage à l'Échelle",
+        "Période": "Année 2 (2027)",
+        "Début": "2027-01-01",
+        "Fin": "2027-12-31",
+        "Objectif Surfaces": "12 000 ha cumulés",
+        "Actions d'Implémentation": "Extension pépinières Nord/Sud ; déploiement massif agriculture sans brûlis (axe Kasai) et blocs agroforestiers.",
+        "Actions de Contrôle MRV & PSE": "1er audit biométrique M+12 (DAP/Hauteur Chave et al.) des blocs An 1 ; Paiement Jalon 3 (40%) après validation Sentinel-1 RADD.",
+    },
+    {
+        "Phase": "Phase 3 : Vitesse de Croisière",
+        "Période": "Année 3 (2028)",
+        "Début": "2028-01-01",
+        "Fin": "2028-12-31",
+        "Objectif Surfaces": "20 000 ha cumulés",
+        "Actions d'Implémentation": "Entretien des parcelles An 1–2 ; nouvelles plantations dans les villages périphériques ; consolidation apiculture & PFNL.",
+        "Actions de Contrôle MRV & PSE": "Suivi continu NDVI (gain de biomasse) et Radar RADD ; audit indépendant à mi-parcours pour les bailleurs.",
+    },
+    {
+        "Phase": "Phase 4 : Achèvement de la Cible",
+        "Période": "Année 4 (2029)",
+        "Début": "2029-01-01",
+        "Fin": "2029-12-31",
+        "Objectif Surfaces": "25 000 ha (100%)",
+        "Actions d'Implémentation": "Dernières plantations clôturant les 13 200 ha Nord et 11 800 ha Sud ; structuration logistique de la filière makala durable.",
+        "Actions de Contrôle MRV & PSE": "Validation spatiale intégrale des 25 000 ha sans double comptage ; inventaire biométrique complet des parcelles permanentes (PSP).",
+    },
+    {
+        "Phase": "Phase 5 : Autonomie & 1re Récolte",
+        "Période": "Année 5+ (2030)",
+        "Début": "2030-01-01",
+        "Fin": "2030-12-31",
+        "Objectif Surfaces": "Exploitation durable",
+        "Actions d'Implémentation": "1re coupe rotative durable d'Acacia (blocs An 1) substituant le bois de forêt naturelle ; montée en production cacao/palmier (Sud).",
+        "Actions de Contrôle MRV & PSE": "Transition des financements PSE vers des revenus autonomes durables ; maintien de la veille satellitaire Starlink/RADD.",
+    },
+]
+
+STARLINK_HUBS = [
+    {
+        "Station Relais": "Hub Nord — Base Isoko / Oshwe",
+        "Terminal": "Starlink Standard (Alimentation Solaire 48V)",
+        "Position GPS": "-3.4350, 19.5050",
+        "Statut": "En ligne (Actif)",
+        "Latence (ms)": 44,
+        "Débit Montant (Mbps)": 22.5,
+        "Dernière Sync (UTC)": "2026-12-17 09:42:18",
+        "Paquets Transmis": 184,
+    },
+    {
+        "Station Relais": "Hub Sud — Base Yuki / Axe Kasai",
+        "Terminal": "Starlink Standard (Alimentation Solaire 48V)",
+        "Position GPS": "-3.9520, 19.5150",
+        "Statut": "En ligne (Actif)",
+        "Latence (ms)": 48,
+        "Débit Montant (Mbps)": 19.8,
+        "Dernière Sync (UTC)": "2026-12-17 10:15:04",
+        "Paquets Transmis": 142,
+    },
+    {
+        "Station Relais": "Kit Mobile — Équipe Inventaire & Patrouilles",
+        "Terminal": "Starlink Mini (Portable sur batterie LiFePO4)",
+        "Position GPS": "-3.6400, 19.6100",
+        "Statut": "Veille programmée (Sync quotidienne 18h)",
+        "Latence (ms)": 52,
+        "Débit Montant (Mbps)": 14.2,
+        "Dernière Sync (UTC)": "2026-12-16 18:03:51",
+        "Paquets Transmis": 67,
+    },
+]
+
+
+def make_sha256_short(payload_str):
+    return hashlib.sha256(payload_str.encode("utf-8")).hexdigest()[:16].upper()
+
+
+DEFAULT_STARLINK_LOGS = [
+    {
+        "Horodatage UTC": "2026-12-17 10:15:04",
+        "Station Starlink": "Hub Sud — Base Yuki / Axe Kasai",
+        "Type de Donnée": "Photo Android EXIF (demo_cacao_yuki.jpg)",
+        "Opérateur": "Groupement Familial Yuki — Maman Marie K.",
+        "Volume (Ko)": 2840,
+        "Empreinte SHA-256": make_sha256_short("demo_cacao_yuki.jpg|-3.9500|19.5180|2026-12-17"),
+        "Statut Traçabilité": "Enregistré & Scellé (Cloud MRV)",
+    },
+    {
+        "Horodatage UTC": "2026-12-17 09:42:18",
+        "Station Starlink": "Hub Nord — Base Isoko / Oshwe",
+        "Type de Donnée": "Polygone Garmin inReach (Parcelle Pilote Makala 45,2 ha)",
+        "Opérateur": "ONG Forêt Verte Oshwe — Équipe Bindja",
+        "Volume (Ko)": 48,
+        "Empreinte SHA-256": make_sha256_short("Makala_Bindja|45.2|-3.4520|19.5620"),
+        "Statut Traçabilité": "Enregistré & Scellé (0% chevauchement)",
+    },
+    {
+        "Horodatage UTC": "2026-12-16 18:03:51",
+        "Station Starlink": "Kit Mobile — Équipe Inventaire & Patrouilles",
+        "Type de Donnée": "Relevé Biométrique PSP (ISO-BE-05 : DAP 6,2 cm, H 340 cm)",
+        "Opérateur": "ONG Forêt Verte Oshwe — Équipe Bindja",
+        "Volume (Ko)": 112,
+        "Empreinte SHA-256": make_sha256_short("ISO-BE-05|DAP6.2|H340|2026-12-16"),
+        "Statut Traçabilité": "Enregistré & Scellé (Chave et al. validé)",
+    },
+    {
+        "Horodatage UTC": "2026-12-15 16:28:10",
+        "Station Starlink": "Hub Nord — Base Isoko / Oshwe",
+        "Type de Donnée": "Document Gouvernance PDF (CLIP Batito-Sud §7.1)",
+        "Opérateur": "Coordination Concession 5220",
+        "Volume (Ko)": 1540,
+        "Empreinte SHA-256": make_sha256_short("DOC-7.1-CLIP|Batito-Sud|2026-12-15"),
+        "Statut Traçabilité": "Enregistré & Scellé (Coffre-Fort)",
+    },
+    {
+        "Horodatage UTC": "2026-12-14 11:09:33",
+        "Station Starlink": "Hub Sud — Base Yuki / Axe Kasai",
+        "Type de Donnée": "Vérification Alerte Radar RADD-2026-119 (Patrouille)",
+        "Opérateur": "Coopérative Yuki-Ngolo — P. Kabongo",
+        "Volume (Ko)": 1920,
+        "Empreinte SHA-256": make_sha256_short("RADD-2026-119|Yuki|2026-12-14"),
+        "Statut Traçabilité": "Enregistré & Scellé (Action terrain)",
     },
 ]
 
@@ -607,6 +899,43 @@ GOVERNANCE_DOCS = [
         ),
     },
 ]
+
+
+# ==============================================================================
+# CALCULATEUR ALLOMÉTRIQUE EXACT — CHAVE ET AL. (2014) (IPCC TIER 3)
+# ==============================================================================
+def compute_chave_allometry(rho_g_cm3, dap_cm, height_m, trees_per_ha, survival_pct=100.0, root_ratio=0.24):
+    if rho_g_cm3 <= 0 or dap_cm <= 0 or height_m <= 0 or trees_per_ha <= 0:
+        return 0.0, 0.0, 0.0, 0.0
+    agb_tree_kg = 0.0673 * ((rho_g_cm3 * (dap_cm ** 2) * height_m) ** 0.976)
+    living_trees_ha = trees_per_ha * (survival_pct / 100.0)
+    agb_ha_t = (agb_tree_kg * living_trees_ha) / 1000.0
+    bgb_ha_t = agb_ha_t * root_ratio
+    tco2e_ha = (agb_ha_t + bgb_ha_t) * 0.47 * (44.0 / 12.0)
+    return round(agb_tree_kg, 2), round(agb_ha_t, 2), round(bgb_ha_t, 2), round(tco2e_ha, 2)
+
+
+def enrich_biometric_df(df_bio):
+    df = df_bio.copy()
+    agb_tree_list, agb_ha_list, bgb_ha_list, co2_ha_list = [], [], [], []
+    for _, row in df.iterrows():
+        h_m = float(row["Hauteur M+12 (cm)"]) / 100.0
+        agb_t, agb_h, bgb_h, co2_h = compute_chave_allometry(
+            rho_g_cm3=float(row["Densité bois ρ (g/cm³)"]),
+            dap_cm=float(row["DAP M+12 (cm)"]),
+            height_m=h_m,
+            trees_per_ha=float(row["Arbres plantés/ha"]),
+            survival_pct=float(row["Taux survie (%)"]),
+        )
+        agb_tree_list.append(agb_t)
+        agb_ha_list.append(agb_h)
+        bgb_ha_list.append(bgb_h)
+        co2_ha_list.append(co2_h)
+    df["AGB/arbre (kg)"] = agb_tree_list
+    df["AGB (t/ha)"] = agb_ha_list
+    df["BGB Racines (t/ha)"] = bgb_ha_list
+    df["Stock Mesuré (tCO2e/ha)"] = co2_ha_list
+    return df
 
 
 # ==============================================================================
@@ -683,7 +1012,6 @@ def gmaps_link(lat, lon):
 # CONTRÔLE MATHÉMATIQUE SANS DOUBLE COMPTAGE (SHAPELY)
 # ==============================================================================
 def check_polygon_overlap(new_coords, existing_records):
-    """Vérifie mathématiquement si un nouveau polygone chevauche une parcelle existante."""
     if not new_coords or len(new_coords) < 3:
         return False, None, 0.0
     try:
@@ -719,7 +1047,9 @@ def init_session():
         st.session_state.activities_df = pd.DataFrame(DEFAULT_ACTIVITIES)
         st.session_state.inreach_records = list(DEMO_INREACH_POINTS)
         st.session_state.biometric_df = pd.DataFrame(DEFAULT_BIOMETRIC_TRACKING)
+        st.session_state.teams_df = pd.DataFrame(DEFAULT_TEAMS_DATA)
         st.session_state.gov_docs = list(GOVERNANCE_DOCS)
+        st.session_state.starlink_logs = list(DEFAULT_STARLINK_LOGS)
         st.session_state.photo_records = [
             {
                 "Fichier": "demo_pepiniere_oshwe.jpg",
@@ -934,8 +1264,8 @@ def style_worksheet(
             for key_prefix, note_text in header_notes.items():
                 if h_text.startswith(key_prefix):
                     comment = Comment(note_text, "Projet Isoko Modèle")
-                    comment.width = 350
-                    comment.height = 120
+                    comment.width = 360
+                    comment.height = 125
                     cell.comment = comment
                     break
 
@@ -960,7 +1290,7 @@ def style_worksheet(
                 header_val = str(ws.cell(row=header_row, column=col).value or "")
                 if "USD" in header_val or "$" in header_val:
                     cell.number_format = '#,##0 "USD"'
-                elif "Facteur" in header_val or "Surface (ha)" in header_val or "NDVI" in header_val:
+                elif any(k in header_val for k in ("Facteur", "Surface (ha)", "NDVI", "ρ", "DAP", "AGB", "BGB", "Stock Mesuré")):
                     cell.number_format = "#,##0.00"
                 elif "Latitude" in header_val or "Longitude" in header_val:
                     cell.number_format = "0.0000"
@@ -997,21 +1327,39 @@ def style_worksheet(
     ws.freeze_panes = f"A{header_row + 1}"
 
 
-def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, prix_co2, buffer_pct):
+def build_excel_export(
+    df_act,
+    inreach_list,
+    photo_list,
+    bio_df,
+    starlink_logs,
+    teams_df,
+    horizon_ans,
+    allocation_pse,
+    part_ong,
+    buffer_pct,
+):
     output = io.BytesIO()
     df_export = df_act.copy()
-    df_export["CO2 brut annuel (tCO2e/an)"] = (
-        df_export["Superficie cible (ha)"] * df_export["Facteur CO2 (tCO2e/ha/an)"]
-    )
-    df_export[f"CO2 net annuel (-{buffer_pct}% buffer)"] = (
-        df_export["CO2 brut annuel (tCO2e/an)"] * (1 - buffer_pct / 100.0)
+    df_export["CO2 net annuel (tCO2e/an)"] = (
+        df_export["Superficie cible (ha)"]
+        * df_export["Facteur CO2 (tCO2e/ha/an)"]
+        * (1 - buffer_pct / 100.0)
     )
     df_export[f"CO2 net cumulé {horizon_ans} ans (tCO2e)"] = (
-        df_export[f"CO2 net annuel (-{buffer_pct}% buffer)"] * horizon_ans
+        df_export["CO2 net annuel (tCO2e/an)"] * horizon_ans
     )
-    df_export[f"Valeur nette estimée ({prix_co2:.0f} USD/t)"] = (
-        df_export[f"CO2 net cumulé {horizon_ans} ans (tCO2e)"] * prix_co2
+    df_export[f"Rémunération PSE Totale ({allocation_pse} USD/ha)"] = (
+        df_export["Superficie cible (ha)"] * allocation_pse
     )
+    df_export[f"Part ONG ({part_ong}%) (USD)"] = (
+        df_export[f"Rémunération PSE Totale ({allocation_pse} USD/ha)"] * (part_ong / 100.0)
+    )
+    df_export[f"Part Familles ({100 - part_ong}%) (USD)"] = (
+        df_export[f"Rémunération PSE Totale ({allocation_pse} USD/ha)"] * ((100 - part_ong) / 100.0)
+    )
+
+    df_bio_enriched = enrich_biometric_df(bio_df)
 
     df_inreach = pd.DataFrame(
         [{k: v for k, v in r.items() if k != "Coords"} for r in inreach_list]
@@ -1021,8 +1369,10 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, pr
     df_photos = pd.DataFrame(
         [{k: v for k, v in p.items() if k != "ImageBytes"} for p in photo_list]
     )
+    df_starlink = pd.DataFrame(starlink_logs)
     df_gov = pd.DataFrame(GOVERNANCE_DATA)
     df_agr = pd.DataFrame(MAKALA_TRANSITION_AGR)
+    df_timeline = pd.DataFrame(TIMELINE_PHASES).drop(columns=["Début", "Fin"])
 
     notes_activites = {
         "Date début": (
@@ -1034,35 +1384,52 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, pr
             "allométriques tropicales (Chave et al., 2014) et références REDD+ Bassin du Congo."
         ),
         "Arbres/ha": "Densité cible moyenne de plantation ou de régénération par hectare.",
-        "CO2 brut annuel": "Impact carbone théorique avant déduction de la réserve de risque (Superficie × Facteur CO2).",
         "CO2 net annuel": (
-            f"Volume annuel commercialisable après déduction du Buffer de Risque/Permanence de {buffer_pct}% "
-            "(couverture mortalité, incendies et fuites/leakage)."
+            f"Impact climatique physique annuel après déduction du Buffer de Risque/Permanence de {buffer_pct}% "
+            "(aucune vente spéculative de crédits : suivi d'impact pour les bailleurs PAY4FOREST)."
         ),
-        "CO2 net cumulé": f"Volume net cumulé sur {horizon_ans} ans après déduction du buffer de {buffer_pct}%.",
-        "Valeur nette": f"Valorisation financière nette estimée sur {horizon_ans} ans à {prix_co2:.0f} USD/tCO2e.",
+        "CO2 net cumulé": f"Impact climatique physique net cumulé sur {horizon_ans} ans (tCO2e).",
+        "Rémunération PSE": (
+            f"Enveloppe totale de Paiements pour Services Environnementaux destinée aux populations locales "
+            f"(Superficie cible × {allocation_pse} USD/ha), débloquée par jalons vérifiés (30%/30%/40%)."
+        ),
+        "Part ONG": f"Part directe versée aux ONG locales partenaires ({part_ong}% de l'enveloppe PSE).",
+        "Part Familles": f"Part directe versée aux groupements familiaux locaux ({100 - part_ong}% de l'enveloppe PSE).",
+    }
+
+    notes_biometrie = {
+        "Densité bois ρ": "Densité basale du bois sec (g/cm3) issue de la Global Wood Density Database.",
+        "DAP M+12": "Diamètre à Hauteur de Poitrine (1,30 m du sol) mesuré en cm à M+12.",
+        "AGB/arbre": "Biomasse sèche aérienne par arbre (kg) selon Chave et al. (2014) : 0.0673 * (ρ * DAP² * H)^0.976.",
+        "AGB (t/ha)": "Biomasse aérienne extrapolée à l'hectare en tenant compte du taux de survie réel.",
+        "BGB Racines": "Biomasse souterraine (racines) estimée selon le ratio GIEC forêts tropicales humides (0.24 × AGB).",
+        "Stock Mesuré": "Stock exact de carbone (tCO2e/ha) = (AGB + BGB) × 0.47 × (44/12).",
     }
 
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         df_export.to_excel(writer, sheet_name="Activites_PAY4FOREST", index=False)
-        bio_df.to_excel(writer, sheet_name="Suivi_Croissance_Terrain", index=False)
+        df_bio_enriched.to_excel(writer, sheet_name="Suivi_Croissance_Terrain", index=False)
         df_inreach.to_excel(writer, sheet_name="Preuves_Garmin_inReach", index=False)
         df_photos.to_excel(writer, sheet_name="Preuves_Photos_EXIF", index=False)
+        df_starlink.to_excel(writer, sheet_name="Journal_Starlink_Tracabilite", index=False)
+        teams_df.to_excel(writer, sheet_name="Equipes_Effectifs", index=False)
+        df_timeline.to_excel(writer, sheet_name="Calendrier_5_Ans", index=False)
         df_agr.to_excel(writer, sheet_name="Transition_Makala_AGR", index=False)
         df_gov.to_excel(writer, sheet_name="Gouvernance_Prerequis", index=False)
 
         style_worksheet(
             writer.sheets["Activites_PAY4FOREST"],
-            f"PROJET ISOKO MODÈLE (5220) — SYNTHÈSE PAY4FOREST & CARBONE NET (BUFFER {buffer_pct}%)",
+            f"PROJET ISOKO MODÈLE (5220) — SYNTHÈSE PAY4FOREST & RÉMUNÉRATION PSE ({allocation_pse} USD/ha)",
             header_color="1B5E20",
             add_totals=True,
-            numeric_cols=[6, 7, 10, 11, 12, 13],
+            numeric_cols=[6, 7, 10, 11, 12, 13, 14],
             header_notes=notes_activites,
         )
         style_worksheet(
             writer.sheets["Suivi_Croissance_Terrain"],
-            "PROJET ISOKO MODÈLE — SUIVI BIOMÉTRIQUE, OPÉRATEURS & ÉVOLUTION MENSUELLE",
+            "PROJET ISOKO MODÈLE — SUIVI BIOMÉTRIQUE & CALCUL ALLOMÉTRIQUE EXACT (CHAVE ET AL., 2014)",
             header_color="2E7D32",
+            header_notes=notes_biometrie,
         )
         style_worksheet(
             writer.sheets["Preuves_Garmin_inReach"],
@@ -1077,6 +1444,23 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, pr
             "PROJET ISOKO MODÈLE — JOURNAL DES PREUVES PHOTOGRAPHIQUES ANDROID (EXIF GPS)",
             header_color="2E7D32",
             link_col_name="Lien Carte",
+        )
+        style_worksheet(
+            writer.sheets["Journal_Starlink_Tracabilite"],
+            "PROJET ISOKO MODÈLE — JOURNAL DES TRANSMISSIONS SATELLITAIRES STARLINK (EMPREINTES SHA-256)",
+            header_color="1565C0",
+        )
+        style_worksheet(
+            writer.sheets["Equipes_Effectifs"],
+            "PROJET ISOKO MODÈLE — ORGANIGRAMME & EFFECTIFS (SÉGRÉGATION IMPLÉMENTATION / MRV)",
+            header_color="37474F",
+            add_totals=True,
+            numeric_cols=[3],
+        )
+        style_worksheet(
+            writer.sheets["Calendrier_5_Ans"],
+            "PROJET ISOKO MODÈLE — CHRONOGRAMME OPÉRATIONNEL & CONTRÔLE MRV (5 ANS)",
+            header_color="00695C",
         )
         style_worksheet(
             writer.sheets["Transition_Makala_AGR"],
@@ -1094,13 +1478,13 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, horizon_ans, pr
 
 
 # ==============================================================================
-# BARRE LATÉRALE (NAVIGATION + SIMULATEUR AVEC BUFFER DE RISQUE)
+# BARRE LATÉRALE (NAVIGATION + SIMULATEUR PSE & IMPACT CLIMATIQUE)
 # ==============================================================================
 MENU_ITEMS = [
     (
         "dashboard",
-        "📊 Tableau de Bord & Carbone Net",
-        "Vue investisseur : 25 000 ha, CO₂ brut vs net après Buffer de Risque (15–20%), référence allométrique Chave et al.",
+        "📊 Tableau de Bord & Rémunération PSE",
+        "Vue bailleur : 25 000 ha, rémunération directe PSE aux populations (ONG + familles), impact tCO₂e et coût-efficacité.",
     ),
     (
         "map",
@@ -1109,13 +1493,23 @@ MENU_ITEMS = [
     ),
     (
         "activities",
-        "📋 Activités, Biométrie & Transition",
-        "Ventilation 25 000 ha, suivi biométrique par opérateur/espèce, et plan de transition Makala (AGR Années 1–5).",
+        "📋 Activités, Biométrie & Allométrie",
+        "Ventilation 25 000 ha, calculatrice allométrique exacte Chave et al. (DAP, Hauteur, ρ) et plan de transition Makala.",
     ),
     (
         "pse",
         "💶 Paiements PSE par Jalons",
-        "Mécanisme de décaissement basé sur les résultats (30% J0, 30% M+6, 40% M+12) réparti entre ONG (2/3) et familles (1/3).",
+        "Simulateur dynamique de décaissement basé sur les résultats (jalons J0, M+6, M+12) pour ONG et groupements familiaux.",
+    ),
+    (
+        "teams",
+        "👥 Équipes & Calendrier (5 ans)",
+        "Constitution des équipes (48 permanents + opérateurs locaux), ségrégation Implémentation/MRV et chronogramme pluriannuel.",
+    ),
+    (
+        "starlink",
+        "📡 Transmission Starlink & Traçabilité",
+        "Architecture satellitaire Starlink en zones blanches (Oshwe, Isoko, Yuki) et registre horodaté SHA-256 de chaque preuve terrain.",
     ),
     (
         "field",
@@ -1125,13 +1519,13 @@ MENU_ITEMS = [
     (
         "governance",
         "📑 Gouvernance, Coffre-Fort & Export",
-        "Matrice §7.1–§7.4, coffre-fort documentaire (CLIP, titres coutumiers) et export Excel d'audit complet.",
+        "Matrice §7.1–§7.4, coffre-fort documentaire (CLIP, titres coutumiers) et export Excel d'audit complet (9 onglets).",
     ),
 ]
 
 with st.sidebar:
     st.title("🌳 Projet Isoko Modèle")
-    st.caption("Concession 5220 — MRV Audit-Ready (v2)")
+    st.caption("Concession 5220 — MRV & PSE (v3.1)")
     st.markdown("---")
     st.markdown("**Navigation** *(survolez un menu pour l'aide)*")
 
@@ -1142,7 +1536,7 @@ with st.sidebar:
             st.rerun()
 
     st.markdown("---")
-    st.subheader("⚙️ Simulateur Conservateur")
+    st.subheader("⚙️ Paramètres Dynamiques (PSE & Climat)")
     taux_realisation = st.slider(
         "Taux de réalisation simulé (%)",
         10,
@@ -1151,28 +1545,13 @@ with st.sidebar:
         step=5,
         help="Pourcentage d'atteinte de la cible des 25 000 ha.",
     )
-    buffer_pct = st.slider(
-        "Buffer de Risque / Permanence (%)",
-        10,
-        30,
-        20,
-        step=5,
-        help="Réserve de sécurité standard (15–20%) couvrant mortalité, incendies et fuites (leakage).",
-    )
-    horizon_ans = st.slider(
-        "Horizon du projet (années)",
-        1,
-        20,
-        10,
-        help="Durée de comptabilisation des crédits carbone.",
-    )
-    prix_co2 = st.number_input(
-        "Prix indicatif carbone (USD / tCO₂e)",
-        5.0,
-        50.0,
-        15.0,
-        step=1.0,
-        help="Prix moyen estimé par tonne de CO₂e nette.",
+    allocation_pse = st.slider(
+        "Allocation PSE populations (USD / ha)",
+        50,
+        500,
+        150,
+        step=10,
+        help="Rémunération directe versée aux communautés (ONG + familles) par hectare vérifié.",
     )
     part_ong = st.slider(
         "Répartition PSE — Part ONG (%)",
@@ -1183,6 +1562,22 @@ with st.sidebar:
     )
     st.caption(f"ONG : **{part_ong}%** | Groupements familiaux : **{100 - part_ong}%**")
 
+    buffer_pct = st.slider(
+        "Buffer de Risque Climatique (%)",
+        10,
+        30,
+        20,
+        step=5,
+        help="Réserve de sécurité standard (15–20%) appliquée aux volumes physiques tCO₂e.",
+    )
+    horizon_ans = st.slider(
+        "Horizon d'impact climatique (années)",
+        1,
+        20,
+        10,
+        help="Durée de suivi des tonnes de CO₂e séquestrées ou évitées.",
+    )
+
     st.markdown("---")
     if st.button("🔄 Réinitialiser la session démo", use_container_width=True):
         st.session_state.clear()
@@ -1191,7 +1586,7 @@ with st.sidebar:
 page = st.session_state.current_page
 
 # ==============================================================================
-# CALCULS GLOBAUX (BRUT VS NET APRÈS BUFFER)
+# CALCULS GLOBAUX (IMPACT PHYSIQUE CO2 & RÉMUNÉRATION PSE POPULATIONS)
 # ==============================================================================
 df_act = st.session_state.activities_df.copy()
 df_act["Surface simulée (ha)"] = df_act["Superficie cible (ha)"] * (taux_realisation / 100.0)
@@ -1200,74 +1595,100 @@ df_act["CO2 brut annuel (tCO2e/an)"] = (
 )
 df_act["CO2 net annuel (tCO2e/an)"] = df_act["CO2 brut annuel (tCO2e/an)"] * (1 - buffer_pct / 100.0)
 df_act["CO2 net cumulé (tCO2e)"] = df_act["CO2 net annuel (tCO2e/an)"] * horizon_ans
+df_act["Rémunération PSE (USD)"] = df_act["Surface simulée (ha)"] * allocation_pse
 df_act["Arbres estimés"] = (df_act["Surface simulée (ha)"] * df_act["Arbres/ha"]).astype(int)
 
 total_cible = df_act["Superficie cible (ha)"].sum()
+total_simule = df_act["Surface simulée (ha)"].sum()
 total_valide = df_act["Superficie validée (ha)"].sum()
 total_co2_brut_cumul = df_act["CO2 brut annuel (tCO2e/an)"].sum() * horizon_ans
 total_co2_net_an = df_act["CO2 net annuel (tCO2e/an)"].sum()
 total_co2_net_cumul = df_act["CO2 net cumulé (tCO2e)"].sum()
 total_buffer_cumul = total_co2_brut_cumul - total_co2_net_cumul
 total_arbres = df_act["Arbres estimés"].sum()
-valeur_carbone_nette = total_co2_net_cumul * prix_co2
+
+pse_total_simule = total_simule * allocation_pse
+pse_total_valide = total_valide * allocation_pse
+pse_ong_simule = pse_total_simule * (part_ong / 100.0)
+pse_fam_simule = pse_total_simule * ((100 - part_ong) / 100.0)
+cout_par_tco2 = (pse_total_simule / total_co2_net_cumul) if total_co2_net_cumul > 0 else 0.0
 
 # ==============================================================================
-# PAGE 1 : TABLEAU DE BORD & CARBONE NET
+# PAGE 1 : TABLEAU DE BORD & RÉMUNÉRATION PSE POPULATIONS
 # ==============================================================================
 if page == "dashboard":
-    st.title("Projet Isoko Modèle — Tableau de Bord Investisseur")
+    st.title("Projet Isoko Modèle — Tableau de Bord Bailleur & Impact PSE")
     st.markdown(
-        "**Système MRV Audit-Ready** intégrant triangulation satellitaire (**Sentinel-1/2**), "
-        "contrôle géométrique **sans double comptage (Shapely)**, **Buffer de Permanence ({0}%)** "
-        "et équations allométriques de référence (*Chave et al., 2014*).".format(buffer_pct)
+        "**Système MRV Audit-Ready (Tier 3)** orienté **Paiements pour Services Environnementaux (PSE)** "
+        "sur la Concession 5220 - Isoko : financement direct aux communautés locales conditionné aux preuves "
+        "terrain transmises via **Starlink** et vérifiées par **Sentinel-1/2**."
     )
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric(
-        "Superficie Cible (0% chevauchement)",
-        f"{total_cible:,.0f} ha".replace(",", " "),
-        f"{total_valide:,.0f} ha validés terrain".replace(",", " "),
+        "Superficie Simulée (0% chevauchement)",
+        f"{total_simule:,.0f} ha".replace(",", " "),
+        f"{total_valide:,.0f} ha déjà validés terrain".replace(",", " "),
     )
     c2.metric(
-        f"CO₂ Net Commercialisable ({horizon_ans} ans)",
+        "Rémunération PSE Communautés",
+        f"{pse_total_simule:,.0f} USD".replace(",", " "),
+        f"{pse_total_valide:,.0f} USD engagés ({total_valide:,.0f} ha)".replace(",", " "),
+    )
+    c3.metric(
+        f"Impact Climatique Net ({horizon_ans} ans)",
         f"{total_co2_net_cumul:,.0f} tCO₂e".replace(",", " "),
         f"-{buffer_pct}% buffer ({total_buffer_cumul:,.0f} t réservées)".replace(",", " "),
     )
-    c3.metric(
-        "Valeur Carbone Nette Estimée",
-        f"{valeur_carbone_nette:,.0f} USD".replace(",", " "),
-        f"@ {prix_co2:.0f} USD / tCO₂e nette",
-    )
     c4.metric(
+        "Coût-Efficacité Climatique (PSE)",
+        f"{cout_par_tco2:.2f} USD / tCO₂e",
+        f"Base : {allocation_pse} USD / ha",
+    )
+
+    st.markdown("---")
+    st.subheader("Répartition Directe de la Rémunération PSE aux Populations Locales")
+    p1, p2, p3 = st.columns(3)
+    p1.metric(
+        f"Part ONG Locales ({part_ong}%)",
+        f"{pse_ong_simule:,.0f} USD".replace(",", " "),
+        f"{pse_total_valide * (part_ong / 100.0):,.0f} USD sur surfaces validées".replace(",", " "),
+    )
+    p2.metric(
+        f"Part Groupements Familiaux ({100 - part_ong}%)",
+        f"{pse_fam_simule:,.0f} USD".replace(",", " "),
+        f"{pse_total_valide * ((100 - part_ong) / 100.0):,.0f} USD sur surfaces validées".replace(",", " "),
+    )
+    p3.metric(
         "Arbres & Plants Mobilisés",
         f"{total_arbres:,.0f}".replace(",", " "),
-        f"Taux survie moyen : 91,8%",
+        "Taux survie moyen constaté : 91,5%",
     )
 
     st.markdown("---")
     col_g1, col_g2 = st.columns(2)
 
     with col_g1:
-        st.subheader("Ventilation des Surfaces : Nord vs Sud")
+        st.subheader("Rémunération PSE par Zone & Activité (USD)")
         df_zone = (
-            df_act[df_act["Superficie cible (ha)"] > 0]
-            .groupby(["Zone", "Activité PAY4FOREST"], as_index=False)["Superficie cible (ha)"]
+            df_act[df_act["Surface simulée (ha)"] > 0]
+            .groupby(["Zone", "Activité PAY4FOREST"], as_index=False)["Rémunération PSE (USD)"]
             .sum()
         )
         fig_zone = px.bar(
             df_zone,
             x="Zone",
-            y="Superficie cible (ha)",
+            y="Rémunération PSE (USD)",
             color="Activité PAY4FOREST",
             barmode="stack",
-            text_auto=True,
+            text_auto=".2s",
             color_discrete_sequence=px.colors.qualitative.Safe,
         )
         fig_zone.update_layout(height=380, legend_title_text="Activité")
         st.plotly_chart(fig_zone, use_container_width=True)
 
     with col_g2:
-        st.subheader(f"Carbone Net vs Réserve Buffer ({horizon_ans} ans)")
+        st.subheader(f"Impact Climatique Physique Cumulé ({horizon_ans} ans)")
         annees = list(range(1, horizon_ans + 1))
         net_cumul = [total_co2_net_an * a for a in annees]
         brut_cumul = [(total_co2_brut_cumul / horizon_ans) * a for a in annees]
@@ -1287,7 +1708,7 @@ if page == "dashboard":
                 y=net_cumul,
                 mode="lines+markers",
                 fill="tozeroy",
-                name=f"CO₂ Net Commercialisable (-{buffer_pct}%)",
+                name=f"CO₂ Net Vérifié (-{buffer_pct}%)",
                 line=dict(color="#2E7D32", width=3),
             )
         )
@@ -1312,8 +1733,8 @@ if page == "dashboard":
 elif page == "map":
     st.title("Cartographie SIG — Triangulation Terrain & Satellite")
     st.markdown(
-        "Croisement indépendant des relevés **Garmin inReach** + **Photos EXIF** avec la veille satellitaire "
-        "**Sentinel-1 RADD (Radar anti-nuages)** et l'indice de biomasse **Sentinel-2 NDVI**."
+        "Croisement indépendant des relevés **Garmin inReach** + **Photos EXIF** (transmis via **Starlink**) "
+        "avec la veille satellitaire **Sentinel-1 RADD (Radar anti-nuages)** et l'indice **Sentinel-2 NDVI**."
     )
 
     c_sat1, c_sat2, c_sat3 = st.columns(3)
@@ -1451,14 +1872,14 @@ elif page == "map":
 
 
 # ==============================================================================
-# PAGE 3 : ACTIVITÉS, BIOMÉTRIE & PLAN DE TRANSITION MAKALA (AGR)
+# PAGE 3 : ACTIVITÉS, BIOMÉTRIE ALLOMÉTRIQUE (CHAVE ET AL.) & TRANSITION MAKALA
 # ==============================================================================
 elif page == "activities":
-    st.title("Activités PAY4FOREST, Biométrie & Transition Makala")
+    st.title("Activités PAY4FOREST, Allométrie (Tier 3) & Transition Makala")
     tab_plan, tab_bio, tab_agr = st.tabs(
         [
             "📋 Planification (25 000 ha)",
-            "🌱 Opérateurs & Croissance",
+            "🌱 Biométrie & Calculatrice Allométrique (Chave et al.)",
             "🔥 Transition Makala (AGR Années 1–5)",
         ]
     )
@@ -1484,15 +1905,118 @@ elif page == "activities":
             st.progress(
                 pct,
                 text=f"{row['Superficie validée (ha)']:,.0f} ha / {row['Superficie cible (ha)']:,.0f} ha ({pct*100:.1f}%) — "
-                f"CO₂ net : {row['CO2 net annuel (tCO2e/an)']:,.0f} tCO₂e/an".replace(",", " "),
+                f"PSE simulé : {row['Rémunération PSE (USD)']:,.0f} USD | CO₂ net : {row['CO2 net annuel (tCO2e/an)']:,.0f} t/an".replace(",", " "),
             )
 
     with tab_bio:
-        st.subheader("Traçabilité par Opérateur, Espèce & Évolution Mensuelle")
-        bio_df = st.session_state.biometric_df
-        st.dataframe(bio_df, use_container_width=True, hide_index=True)
+        st.subheader("Calculatrice Allométrique Interactive — Chave et al. (2014)")
+        st.markdown(
+            "Calculez le stock exact de carbone ($tCO_2e/ha$) d'une parcelle permanente (PSP) à partir des "
+            "mesures physiques terrain (**DAP**, **Hauteur** et **Densité basale du bois $\\rho$**), sans recourir "
+            "à un facteur moyen estimé."
+        )
+        st.latex(
+            r"AGB_{\text{arbre (kg)}} = 0{,}0673 \times (\rho \cdot DAP^2 \cdot H)^{0{,}976} "
+            r"\quad | \quad tCO_2e/\text{ha} = (AGB_{\text{ha}} + 0{,}24 \cdot AGB_{\text{ha}}) \times 0{,}47 \times \frac{44}{12}"
+        )
 
-        bio_melt = bio_df.melt(
+        with st.container(border=True):
+            cc1, cc2, cc3 = st.columns(3)
+            espece_sim = cc1.selectbox(
+                "Essence / Espèce mesurée",
+                list(SPECIES_WOOD_DENSITY.keys()),
+                help="Sélectionne automatiquement la densité basale du bois ρ (Global Wood Density Database).",
+            )
+            rho_sim = cc2.number_input(
+                "Densité basale du bois ρ (g/cm³)",
+                min_value=0.15,
+                max_value=1.10,
+                value=float(SPECIES_WOOD_DENSITY[espece_sim]),
+                step=0.02,
+                help="Masse volumique anhydre du bois selon l'espèce.",
+            )
+            dap_sim = cc3.number_input(
+                "DAP moyen mesuré à 1,30 m (cm)",
+                min_value=1.0,
+                max_value=150.0,
+                value=10.0,
+                step=0.5,
+            )
+
+            cc4, cc5, cc6 = st.columns(3)
+            h_sim = cc4.number_input(
+                "Hauteur totale moyenne H (m)",
+                min_value=0.5,
+                max_value=50.0,
+                value=8.0,
+                step=0.5,
+            )
+            dens_sim = cc5.number_input(
+                "Densité de plantation (arbres / ha)",
+                min_value=10,
+                max_value=2500,
+                value=1100,
+                step=50,
+            )
+            surv_sim = cc6.slider(
+                "Taux de survie constaté (%)",
+                min_value=20,
+                max_value=100,
+                value=91,
+                step=1,
+            )
+
+            agb_tree, agb_ha, bgb_ha, co2_ha_brut = compute_chave_allometry(
+                rho_sim, dap_sim, h_sim, dens_sim, surv_sim
+            )
+            co2_ha_net = round(co2_ha_brut * (1 - buffer_pct / 100.0), 2)
+
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("AGB / arbre", f"{agb_tree:.2f} kg")
+            m2.metric("Biomasse Aérienne (AGB)", f"{agb_ha:.2f} t/ha", f"+ {bgb_ha:.2f} t/ha racines (BGB)")
+            m3.metric("Stock Brut Mesuré", f"{co2_ha_brut:.2f} tCO₂e/ha")
+            m4.metric(f"Stock Net (-{buffer_pct}% buffer)", f"{co2_ha_net:.2f} tCO₂e/ha")
+
+        st.markdown("---")
+        st.subheader("Registre Biométrique des Parcelles Permanentes (Modifiable)")
+        st.caption(
+            "Modifiez le **DAP M+12 (cm)**, la **Hauteur M+12 (cm)**, la **densité ρ** ou le **taux de survie (%)** "
+            "ci-dessous : le stock exact de $tCO_2e/ha$ (Chave et al.) se recalcule instantanément."
+        )
+
+        edited_bio = st.data_editor(
+            st.session_state.biometric_df,
+            use_container_width=True,
+            num_rows="fixed",
+            disabled=["Code Parcelle", "Activité", "Zone", "Opérateur (ONG / Famille)", "Espèce principale"],
+        )
+        if st.button("💾 Recalculer les stocks exacts (Chave et al.)", type="primary"):
+            st.session_state.biometric_df = edited_bio
+            st.success("Mesures biométriques enregistrées et stocks recalculés.")
+            st.rerun()
+
+        bio_enriched = enrich_biometric_df(st.session_state.biometric_df)
+        st.subheader("Synthèse Allométrique Exacte par Parcelle (M+12)")
+        st.dataframe(
+            bio_enriched[
+                [
+                    "Code Parcelle",
+                    "Opérateur (ONG / Famille)",
+                    "Espèce principale",
+                    "DAP M+12 (cm)",
+                    "Hauteur M+12 (cm)",
+                    "Densité bois ρ (g/cm³)",
+                    "AGB/arbre (kg)",
+                    "AGB (t/ha)",
+                    "BGB Racines (t/ha)",
+                    "Stock Mesuré (tCO2e/ha)",
+                ]
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        bio_melt = st.session_state.biometric_df.melt(
             id_vars=["Code Parcelle", "Espèce principale", "Opérateur (ONG / Famille)"],
             value_vars=["Hauteur J0 (cm)", "Hauteur M+3 (cm)", "Hauteur M+6 (cm)", "Hauteur M+12 (cm)"],
             var_name="Étape",
@@ -1505,6 +2029,7 @@ elif page == "activities":
             color="Code Parcelle",
             hover_data=["Espèce principale", "Opérateur (ONG / Famille)"],
             markers=True,
+            title="Courbes de Croissance Mensuelle des Parcelles Permanentes (cm)",
         )
         fig_growth.update_layout(height=360)
         st.plotly_chart(fig_growth, use_container_width=True)
@@ -1520,34 +2045,262 @@ elif page == "activities":
 
 
 # ==============================================================================
-# PAGE 4 : PAIEMENTS BASÉS SUR LES RÉSULTATS (PSE PAR JALONS)
+# PAGE 4 : PAIEMENTS BASÉS SUR LES RÉSULTATS (PSE DYNAMIQUE PAR JALONS)
 # ==============================================================================
 elif page == "pse":
-    st.title("Paiements pour Services Environnementaux (PSE) par Jalons")
+    st.title("Paiements pour Services Environnementaux (PSE) — Simulateur Dynamique")
     st.markdown(
-        "Mécanisme de décaissement conditionné aux **preuves MRV vérifiées** (inReach, Photos EXIF et Satellite), "
-        "garantissant aux investisseurs que les fonds ne sont libérés qu'après constat de résultats réels."
+        "Mécanisme de rémunération directe des populations locales conditionné aux **preuves MRV vérifiées** "
+        "(Garmin inReach, Photos EXIF transmises via Starlink, Allométrie et Satellite). Ajustez les tranches "
+        "de décaissement et l'allocation PSE pour simuler différents scénarios contractuels."
     )
 
-    budget_ha = st.number_input("Allocation PSE indicative par hectare validé (USD / ha)", 50, 500, 150, step=10)
-    enveloppe_totale = total_valide * budget_ha
-    enveloppe_ong = enveloppe_totale * (part_ong / 100.0)
-    enveloppe_fam = enveloppe_totale * ((100 - part_ong) / 100.0)
+    with st.container(border=True):
+        st.markdown("**Ajustement dynamique des tranches de décaissement (Total = 100%)**")
+        cj1, cj2, cj3 = st.columns(3)
+        pct_j1 = cj1.slider("Jalon 1 — Délimitation & Plantation (J0) (%)", 10, 60, 30, step=5)
+        pct_j2 = cj2.slider("Jalon 2 — Reprise & Entretien (M+6) (%)", 10, 90 - pct_j1, min(30, 90 - pct_j1), step=5)
+        pct_j3 = 100 - pct_j1 - pct_j2
+        cj3.metric("Jalon 3 — Consolidation & Satellite (M+12)", f"{pct_j3}%", "Calculé automatiquement")
+
+    mode_pse = st.radio(
+        "Base de calcul affichée dans le tableau des tranches :",
+        [
+            f"Cible globale simulée ({total_simule:,.0f} ha)".replace(",", " "),
+            f"Surfaces déjà validées terrain ({total_valide:,.0f} ha)".replace(",", " "),
+        ],
+        horizontal=True,
+    )
+    enveloppe_active = pse_total_simule if "Cible" in mode_pse else pse_total_valide
+    ha_actif = total_simule if "Cible" in mode_pse else total_valide
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("Enveloppe PSE (Surfaces validées)", f"{enveloppe_totale:,.0f} USD".replace(",", " "), f"{total_valide:,.0f} ha × {budget_ha} USD")
-    c2.metric(f"Part ONG locales ({part_ong}%)", f"{enveloppe_ong:,.0f} USD".replace(",", " "))
-    c3.metric(f"Part Groupements familiaux ({100 - part_ong}%)", f"{enveloppe_fam:,.0f} USD".replace(",", " "))
+    c1.metric(
+        "Enveloppe PSE Totale",
+        f"{enveloppe_active:,.0f} USD".replace(",", " "),
+        f"{ha_actif:,.0f} ha × {allocation_pse} USD/ha".replace(",", " "),
+    )
+    c2.metric(
+        f"Part ONG Locales ({part_ong}%)",
+        f"{enveloppe_active * (part_ong / 100.0):,.0f} USD".replace(",", " "),
+    )
+    c3.metric(
+        f"Part Groupements Familiaux ({100 - part_ong}%)",
+        f"{enveloppe_active * ((100 - part_ong) / 100.0):,.0f} USD".replace(",", " "),
+    )
 
     st.markdown("---")
-    st.subheader("Calendrier de Décaissement Conditionnel (30% / 30% / 40%)")
-    df_pse = pd.DataFrame(PSE_MILESTONES)
-    df_pse["Montant Tranche (USD)"] = (enveloppe_totale * df_pse["Part Paiement (%)"] / 100.0).round(0).astype(int)
-    st.dataframe(df_pse, use_container_width=True, hide_index=True)
+    st.subheader(f"Calendrier de Décaissement Conditionnel ({pct_j1}% / {pct_j2}% / {pct_j3}%)")
+    pse_rows = [
+        {
+            "Jalon": "Jalon 1 — Délimitation & Plantation (J0)",
+            "Part (%)": pct_j1,
+            "Montant Total (USD)": round(enveloppe_active * pct_j1 / 100.0),
+            f"Part ONG ({part_ong}%) (USD)": round(enveloppe_active * pct_j1 / 100.0 * part_ong / 100.0),
+            f"Part Familles ({100 - part_ong}%) (USD)": round(enveloppe_active * pct_j1 / 100.0 * (100 - part_ong) / 100.0),
+            "Preuve MRV Exigée": "Polygone Garmin inReach (0% chevauchement Shapely) + Titre coutumier",
+            "Statut": "Validé sur 3 730 ha",
+        },
+        {
+            "Jalon": "Jalon 2 — Reprise & Entretien (M+6)",
+            "Part (%)": pct_j2,
+            "Montant Total (USD)": round(enveloppe_active * pct_j2 / 100.0),
+            f"Part ONG ({part_ong}%) (USD)": round(enveloppe_active * pct_j2 / 100.0 * part_ong / 100.0),
+            f"Part Familles ({100 - part_ong}%) (USD)": round(enveloppe_active * pct_j2 / 100.0 * (100 - part_ong) / 100.0),
+            "Preuve MRV Exigée": "Photos Android EXIF via Starlink + Taux de survie > 80%",
+            "Statut": "En cours (Survie moy. 91,5%)",
+        },
+        {
+            "Jalon": "Jalon 3 — Consolidation & Satellite (M+12)",
+            "Part (%)": pct_j3,
+            "Montant Total (USD)": round(enveloppe_active * pct_j3 / 100.0),
+            f"Part ONG ({part_ong}%) (USD)": round(enveloppe_active * pct_j3 / 100.0 * part_ong / 100.0),
+            f"Part Familles ({100 - part_ong}%) (USD)": round(enveloppe_active * pct_j3 / 100.0 * (100 - part_ong) / 100.0),
+            "Preuve MRV Exigée": "0 alerte Radar Sentinel-1 RADD + Calcul Chave et al. vérifié",
+            "Statut": "Programmé (T4 2027)",
+        },
+    ]
+    st.dataframe(pd.DataFrame(pse_rows), use_container_width=True, hide_index=True)
 
 
 # ==============================================================================
-# PAGE 5 : COLLECTE TERRAIN (ANTI-CHEVAUCHEMENT SHAPELY + PHOTOS EXIF)
+# PAGE 5 : ÉQUIPES, SÉGRÉGATION DES FONCTIONS & CHRONOGRAMME 5 ANS (NOUVELLE ABA)
+# ==============================================================================
+elif page == "teams":
+    st.title("Organisation Opérationnelle — Équipes & Chronogramme (5 Ans)")
+    st.markdown(
+        "L'architecture opérationnelle de la Concession 5220 - Isoko (25 000 ha : **13 200 ha Nord** / "
+        "**11 800 ha Sud**) repose sur la **ségrégation stricte des fonctions** : l'équipe qui plante et "
+        "accompagne les communautés est totalement distincte de l'équipe **MRV indépendante** qui vérifie "
+        "les résultats et autorise les paiements PSE."
+    )
+
+    df_t = st.session_state.teams_df
+    total_perm = int(df_t["Effectif"].sum())
+    eff_coord = int(df_t[df_t["Pôle"].str.contains("Coordination")]["Effectif"].sum())
+    eff_impl = int(df_t[df_t["Pôle"].str.contains("Implémentation")]["Effectif"].sum())
+    eff_mrv = int(df_t[df_t["Pôle"].str.contains("Contrôle")]["Effectif"].sum())
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Effectifs Permanents Totaux", f"{total_perm} agents", "Déploiement Nord & Sud")
+    k2.metric("Implémentation Terrain", f"{eff_impl} agents", "Bois-énergie, Agroforesterie, RNA")
+    k3.metric("Contrôle Indépendant (MRV)", f"{eff_mrv} agents", "inReach, EXIF, SIG & Foncier")
+    k4.metric("Opérateurs Communautaires", "250 – 400", "ONG (2/3) & Familles (1/3) sous PSE")
+
+    tab_org, tab_seg, tab_gantt = st.tabs(
+        [
+            "🏗️ Organigramme & Effectifs",
+            "🛡️ Ségrégation Implémentation / MRV",
+            "📅 Chronogramme Pluriannuel (5 Ans)",
+        ]
+    )
+
+    with tab_org:
+        col_chart, col_info = st.columns([3, 2])
+        with col_chart:
+            df_pole = df_t.groupby("Pôle", as_index=False)["Effectif"].sum()
+            fig_team = px.bar(
+                df_pole,
+                x="Effectif",
+                y="Pôle",
+                orientation="h",
+                text="Effectif",
+                color="Pôle",
+                title="Répartition des Effectifs Permanents par Pôle",
+                color_discrete_sequence=px.colors.qualitative.Safe,
+            )
+            fig_team.update_layout(height=340, showlegend=False, yaxis_title="")
+            st.plotly_chart(fig_team, use_container_width=True)
+
+        with col_info:
+            st.markdown("#### Principes de Dimensionnement")
+            st.info(
+                f"- **Coordination & Logistique ({eff_coord}) :** Gestion PSE, maintenance des bases solaires 48V et des 3 terminaux Starlink.\n"
+                f"- **Implémentation ({eff_impl}) :** Encadrement technique des pépinières, plantations, agroforesterie sans brûlis et patrouilles.\n"
+                f"- **Contrôle MRV ({eff_mrv}) :** Audit indépendant ne participant jamais à la plantation, garantissant l'impartialité des paiements PSE."
+            )
+
+        st.subheader("Tableau Détaillé des Postes et Effectifs (Modifiable)")
+        edited_teams = st.data_editor(
+            st.session_state.teams_df,
+            use_container_width=True,
+            num_rows="fixed",
+            disabled=["Pôle", "Fonction", "Affectation", "Mission Principale"],
+        )
+        if st.button("💾 Mettre à jour les effectifs simulés", type="primary"):
+            st.session_state.teams_df = edited_teams
+            st.success("Effectifs mis à jour dans la session.")
+            st.rerun()
+
+    with tab_seg:
+        st.subheader("Matrice de Ségrégation des Fonctions (Garantie d'Audit Bailleur)")
+        st.markdown(
+            "Pour prévenir tout conflit d'intérêt, aucun agent de terrain chargé de l'encadrement agricole "
+            "ou forestier ne peut valider ses propres parcelles. Chaque décaissement PSE exige la validation "
+            "de l'équipe MRV indépendante."
+        )
+        st.dataframe(pd.DataFrame(SEGREGATION_MATRIX), use_container_width=True, hide_index=True)
+
+    with tab_gantt:
+        st.subheader("Chronogramme Pluriannuel de Déploiement — Horizon 5 Ans (2026–2030)")
+        df_time = pd.DataFrame(TIMELINE_PHASES)
+        fig_gantt = px.timeline(
+            df_time,
+            x_start="Début",
+            x_end="Fin",
+            y="Phase",
+            color="Objectif Surfaces",
+            hover_data=["Période", "Actions d'Implémentation", "Actions de Contrôle MRV & PSE"],
+            title="Phasage Opérationnel & Montée en Puissance (0 → 25 000 ha)",
+            color_discrete_sequence=px.colors.qualitative.Set2,
+        )
+        fig_gantt.update_yaxes(autorange="reversed")
+        fig_gantt.update_layout(height=360, xaxis_title="Horizon Temporel", yaxis_title="")
+        st.plotly_chart(fig_gantt, use_container_width=True)
+
+        st.subheader("Détail des Jalons d'Implémentation et de Contrôle MRV")
+        st.dataframe(
+            df_time[["Phase", "Période", "Objectif Surfaces", "Actions d'Implémentation", "Actions de Contrôle MRV & PSE"]],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+
+# ==============================================================================
+# PAGE 6 : TRANSMISSION STARLINK & TRAÇABILITÉ CLOUD
+# ==============================================================================
+elif page == "starlink":
+    st.title("Transmission Satellitaire Starlink & Traçabilité Complète")
+    st.markdown(
+        "La Concession 5220 - Isoko (Territoire d'Oshwe / Mai-Ndombe) étant située en zone forestière isolée "
+        "sans couverture cellulaire fiable, l'ensemble des preuves terrain est synchronisé via des **terminaux "
+        "satellitaires Starlink alimentés par énergie solaire**. Chaque transmission est horodatée (UTC) et "
+        "scellée par une **empreinte cryptographique SHA-256** garantissant l'inaltérabilité des données."
+    )
+
+    st.subheader("Chaîne de Traçabilité Terrain → Satellite → Audit Investisseur")
+    s1, s2, s3, s4 = st.columns(4)
+    with s1:
+        with st.container(border=True):
+            st.markdown("### 1️⃣ Collecte Terrain")
+            st.caption("Garmin inReach (polygones GPX/KML), Smartphones Android (Photos EXIF GPS) & fiches biométriques (DAP/Hauteur).")
+    with s2:
+        with st.container(border=True):
+            st.markdown("### 2️⃣ Relais Starlink")
+            st.caption("Synchronisation haut débit depuis les bases solaires (Isoko Nord, Yuki Sud) ou le kit portable Starlink Mini.")
+    with s3:
+        with st.container(border=True):
+            st.markdown("### 3️⃣ Scellement SHA-256")
+            st.caption("Horodatage UTC serveur, contrôle anti-chevauchement Shapely et génération d'une empreinte numérique unique.")
+    with s4:
+        with st.container(border=True):
+            st.markdown("### 4️⃣ Registre MRV & PSE")
+            st.caption("Mise à jour immédiate de la carte, déclenchement des jalons PSE et archivage exportable pour les auditeurs.")
+
+    st.markdown("---")
+    st.subheader("Statut des Terminaux Starlink Déployés sur la Concession 5220")
+    st.dataframe(pd.DataFrame(STARLINK_HUBS), use_container_width=True, hide_index=True)
+
+    st.markdown("---")
+    st.subheader("Registre Horodaté des Transmissions Starlink (Journal d'Audit)")
+
+    with st.expander("⚡ Simuler une transmission Starlink en direct (Démonstration Investisseur)"):
+        cs1, cs2 = st.columns(2)
+        hub_sim = cs1.selectbox("Station Starlink émettrice", [h["Station Relais"] for h in STARLINK_HUBS])
+        type_sim = cs2.selectbox(
+            "Type de preuve transmise",
+            [
+                "Lot de Photos Android EXIF (Vérification M+6)",
+                "Tracé Polygone Garmin inReach (Nouvelle parcelle)",
+                "Relevé Biométrique PSP (DAP & Hauteur)",
+                "Titre Coutumier Scanné (§7.3)",
+            ],
+        )
+        op_sim = cs1.text_input("Opérateur terrain", "ONG Forêt Verte Oshwe — Jean-Paul M.")
+        vol_sim = cs2.number_input("Volume du paquet (Ko)", 20, 15000, 1250, step=50)
+        if st.button("📡 Envoyer & Sceller via Starlink maintenant", type="primary"):
+            now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            raw_sig = f"{now_utc}|{hub_sim}|{type_sim}|{op_sim}|{vol_sim}"
+            new_log = {
+                "Horodatage UTC": now_utc,
+                "Station Starlink": hub_sim,
+                "Type de Donnée": type_sim,
+                "Opérateur": op_sim,
+                "Volume (Ko)": int(vol_sim),
+                "Empreinte SHA-256": make_sha256_short(raw_sig),
+                "Statut Traçabilité": "Enregistré & Scellé (Sync Live Starlink)",
+            }
+            st.session_state.starlink_logs.insert(0, new_log)
+            st.success(
+                f"Transmission Starlink reçue à {now_utc} UTC ! Empreinte SHA-256 générée : `{new_log['Empreinte SHA-256']}`"
+            )
+            st.rerun()
+
+    st.dataframe(pd.DataFrame(st.session_state.starlink_logs), use_container_width=True, hide_index=True)
+
+
+# ==============================================================================
+# PAGE 7 : COLLECTE TERRAIN (ANTI-CHEVAUCHEMENT SHAPELY + PHOTOS EXIF)
 # ==============================================================================
 elif page == "field":
     st.title("Collecte Terrain & Contrôle Géométrique Anti-Fraude")
@@ -1558,8 +2311,8 @@ elif page == "field":
     with tab_inreach:
         st.subheader("Importer un tracé Garmin inReach avec contrôle mathématique sans double comptage")
         st.info(
-            "Chaque polygone importé est croisé mathématiquement (`Shapely`) avec toutes les parcelles existantes. "
-            "En cas de chevauchement (> 0%), l'enregistrement est **automatiquement bloqué**."
+            "Chaque polygone importé est croisé mathématiquement (`Shapely`) avec toutes les parcelles existantes "
+            "et enregistré automatiquement dans le **Journal Starlink** avec empreinte SHA-256."
         )
         col1, col2 = st.columns(2)
         nom_parcelle = col1.text_input("Nom de la parcelle / du bloc", "Nouvelle Parcelle Isoko")
@@ -1596,6 +2349,7 @@ elif page == "field":
                         f"Surface : **{area_ha} ha** | Statut : **{statut}**"
                     )
                     if st.button("✅ Enregistrer ce tracé sur la carte", type="primary"):
+                        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
                         st.session_state.inreach_records.append(
                             {
                                 "Nom": nom_parcelle,
@@ -1614,7 +2368,24 @@ elif page == "field":
                                 "Coords": coords if len(coords) >= 3 else [],
                             }
                         )
-                        st.success("Tracé validé et ajouté sur la carte !")
+                        hub_name = (
+                            "Hub Nord — Base Isoko / Oshwe"
+                            if "Nord" in zone_choice
+                            else "Hub Sud — Base Yuki / Axe Kasai"
+                        )
+                        st.session_state.starlink_logs.insert(
+                            0,
+                            {
+                                "Horodatage UTC": now_utc,
+                                "Station Starlink": hub_name,
+                                "Type de Donnée": f"Polygone inReach ({nom_parcelle} — {area_ha} ha)",
+                                "Opérateur": op_parcelle,
+                                "Volume (Ko)": max(12, int(len(coords) * 2)),
+                                "Empreinte SHA-256": make_sha256_short(f"{nom_parcelle}|{lat_c}|{lon_c}|{now_utc}"),
+                                "Statut Traçabilité": "Enregistré & Scellé (0% chevauchement)",
+                            },
+                        )
+                        st.success("Tracé validé, ajouté sur la carte et journalisé via Starlink !")
             else:
                 st.error("Aucune coordonnée GPS valide trouvée dans ce fichier.")
 
@@ -1658,6 +2429,7 @@ elif page == "field":
             )
 
             if col_meta.button("📥 Ajouter cette preuve au registre", type="primary"):
+                now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
                 st.session_state.photo_records.append(
                     {
                         "Fichier": photo_file.name,
@@ -1674,7 +2446,19 @@ elif page == "field":
                         "ImageBytes": img_bytes,
                     }
                 )
-                st.success("Preuve photographique enregistrée !")
+                st.session_state.starlink_logs.insert(
+                    0,
+                    {
+                        "Horodatage UTC": now_utc,
+                        "Station Starlink": "Hub Nord — Base Isoko / Oshwe",
+                        "Type de Donnée": f"Photo Android EXIF ({photo_file.name})",
+                        "Opérateur": p_op,
+                        "Volume (Ko)": max(100, int(len(img_bytes) / 1024)),
+                        "Empreinte SHA-256": hashlib.sha256(img_bytes).hexdigest()[:16].upper(),
+                        "Statut Traçabilité": "Enregistré & Scellé (Cloud MRV)",
+                    },
+                )
+                st.success("Preuve photographique enregistrée et scellée via Starlink !")
                 st.rerun()
 
         st.markdown("---")
@@ -1698,7 +2482,7 @@ elif page == "field":
 
 
 # ==============================================================================
-# PAGE 6 : GOUVERNANCE, COFFRE-FORT DOCUMENTAIRE & EXPORT INVESTISSEUR
+# PAGE 8 : GOUVERNANCE, COFFRE-FORT DOCUMENTAIRE & EXPORT INVESTISSEUR
 # ==============================================================================
 elif page == "governance":
     st.title("Gouvernance (§7.1–§7.4), Coffre-Fort Documentaire & Export")
@@ -1710,7 +2494,7 @@ elif page == "governance":
     st.subheader("🔐 Coffre-Fort Documentaire (Pièces Justificatives Auditables)")
     st.markdown(
         "Consultez les pièces justificatives clés (CLIP signé, modèle de titre coutumier, PV de cartographie) "
-        "ou déposez de nouveaux documents PDF pour les investisseurs."
+        "ou déposez de nouveaux documents PDF pour les bailleurs."
     )
 
     for doc in st.session_state.gov_docs:
@@ -1730,14 +2514,17 @@ elif page == "governance":
         st.success(f"Document **{new_doc.name}** chargé dans le coffre-fort de cette session de démonstration.")
 
     st.markdown("---")
-    st.subheader("📤 Export du Dossier d'Audit Complet (Excel 6 Onglets & CSV)")
+    st.subheader("📤 Export du Dossier d'Audit Complet (Excel 9 Onglets & CSV)")
     excel_bytes = build_excel_export(
         st.session_state.activities_df,
         st.session_state.inreach_records,
         st.session_state.photo_records,
         st.session_state.biometric_df,
+        st.session_state.starlink_logs,
+        st.session_state.teams_df,
         horizon_ans,
-        prix_co2,
+        allocation_pse,
+        part_ong,
         buffer_pct,
     )
 
@@ -1745,14 +2532,13 @@ elif page == "governance":
     c_exp1.download_button(
         label="📊 Télécharger le Rapport d'Audit Complet (.xlsx)",
         data=excel_bytes,
-        file_name=f"Projet_Isoko_Modele_Audit_v2_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v3_1_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
     )
     c_exp2.download_button(
         label="📄 Télécharger le Tableau des Activités (.csv)",
         data=df_act.to_csv(index=False).encode("utf-8"),
-        file_name=f"Projet_Isoko_Activites_v2_{datetime.now().strftime('%Y%m%d')}.csv",
+        file_name=f"Projet_Isoko_Activites_v3_1_{datetime.now().strftime('%Y%m%d')}.csv",
         mime="text/csv",
     )
-
