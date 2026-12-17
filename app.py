@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import io
+import json
 import math
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -21,13 +22,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.3)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.4)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v10"
+DATA_VERSION = "v11"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -932,6 +933,63 @@ def sentinel_link(lat, lon, zoom=15):
     return f"https://browser.dataspace.copernicus.eu/?zoom={zoom}&lat={lat}&lng={lon}"
 
 
+def circle_to_geojson_coords(lat, lon, radius_m=450, num_pts=28):
+    """Crée un polygone circulaire circonscrit (GeoJSON [lon, lat]) autour d'un point GPS."""
+    d_lat = radius_m / 111132.954
+    d_lon = radius_m / (111320.0 * math.cos(math.radians(lat)))
+    ring = []
+    for i in range(num_pts):
+        ang = 2.0 * math.pi * i / num_pts
+        ring.append([round(lon + d_lon * math.cos(ang), 6), round(lat + d_lat * math.sin(ang), 6)])
+    ring.append(ring[0])
+    return [ring]
+
+
+def latlon_poly_to_geojson_coords(coords):
+    """Convertit une liste [[lat, lon], ...] en anneau GeoJSON fermé [[[lon, lat], ...]]."""
+    ring = [[round(c[1], 6), round(c[0], 6)] for c in coords]
+    if ring and ring[0] != ring[-1]:
+        ring.append(ring[0])
+    return [ring]
+
+
+def build_single_geojson(name, geometry_coords, properties=None):
+    fc = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": properties or {"name": name},
+                "geometry": {"type": "Polygon", "coordinates": geometry_coords},
+            }
+        ],
+    }
+    return json.dumps(fc, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def build_all_zones_geojson(inreach_records, radar_alerts, overlap_conflict):
+    features = []
+    for rec in inreach_records:
+        if rec.get("Coords") and len(rec["Coords"]) >= 3:
+            features.append({
+                "type": "Feature",
+                "properties": {"name": rec["Nom"], "type": rec["Activité"], "surface_ha": rec["Surface (ha)"]},
+                "geometry": {"type": "Polygon", "coordinates": latlon_poly_to_geojson_coords(rec["Coords"])},
+            })
+    for al in radar_alerts:
+        features.append({
+            "type": "Feature",
+            "properties": {"name": f"ALERTE {al['ID Alerte']} - {al['Zone']}", "type": "Alerte Radar RADD"},
+            "geometry": {"type": "Polygon", "coordinates": circle_to_geojson_coords(al["Latitude"], al["Longitude"], radius_m=450)},
+        })
+    features.append({
+        "type": "Feature",
+        "properties": {"name": overlap_conflict["Nom"], "type": "Chevauchement Bloqué"},
+        "geometry": {"type": "Polygon", "coordinates": latlon_poly_to_geojson_coords(overlap_conflict["Coords"])},
+    })
+    return json.dumps({"type": "FeatureCollection", "features": features}, ensure_ascii=False, indent=2).encode("utf-8")
+
+
 # ==============================================================================
 # CALCULATEUR ALLOMÉTRIQUE EXACT — CHAVE ET AL. (2014) (IPCC TIER 3)
 # ==============================================================================
@@ -1686,7 +1744,7 @@ MENU_ITEMS = [
 
 with st.sidebar:
     st.title("🌳 Projet Isoko Modèle")
-    st.caption("Concession 5220 — MRV & PSE (v3.3)")
+    st.caption("Concession 5220 — MRV & PSE (v3.4)")
     st.markdown("---")
     st.markdown("**Navigation** *(survolez un menu pour l'aide)*")
 
@@ -1937,6 +1995,20 @@ elif page == "map":
                     sentinel_link(al["Latitude"], al["Longitude"], zoom=15),
                     use_container_width=True,
                 )
+                al_geojson = build_single_geojson(
+                    al["ID Alerte"],
+                    circle_to_geojson_coords(al["Latitude"], al["Longitude"], radius_m=450),
+                    {"name": al["ID Alerte"], "zone": al["Zone"], "probleme": al["Problème Détecté"]},
+                )
+                st.download_button(
+                    "📐 Zone circonscrite (.geojson)",
+                    data=al_geojson,
+                    file_name=f"{al['ID Alerte']}_zone_copernicus.geojson",
+                    mime="application/geo+json",
+                    key=f"dl_geo_al_{idx}",
+                    use_container_width=True,
+                    help="Glissez-déposez ce fichier dans Copernicus Browser pour afficher le périmètre exact de l'alerte.",
+                )
 
     # Calcul exact du chevauchement de démonstration avec Shapely
     _, ov_name, ov_pct = check_polygon_overlap(DEMO_OVERLAP_CONFLICT["Coords"], st.session_state.inreach_records)
@@ -1954,6 +2026,20 @@ elif page == "map":
                 sentinel_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=14),
                 use_container_width=True,
             )
+            ov_geojson = build_single_geojson(
+                DEMO_OVERLAP_CONFLICT["Nom"],
+                latlon_poly_to_geojson_coords(DEMO_OVERLAP_CONFLICT["Coords"]),
+                {"name": DEMO_OVERLAP_CONFLICT["Nom"], "conflit_pct": ov_pct},
+            )
+            st.download_button(
+                "📐 Zone circonscrite (.geojson)",
+                data=ov_geojson,
+                file_name="Exemple_Chevauchement_Copernicus.geojson",
+                mime="application/geo+json",
+                key="dl_geo_ov",
+                use_container_width=True,
+                help="Glissez-déposez ce fichier dans Copernicus Browser pour afficher le polygone en conflit.",
+            )
 
     with ca4:
         with st.container(border=True):
@@ -1964,7 +2050,24 @@ elif page == "map":
                 st.session_state.map_zoom = 9
                 st.session_state.map_focus_label = "Vue globale — Concession 5220 - Isoko"
                 st.rerun()
+            all_geo = build_all_zones_geojson(
+                st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT
+            )
+            st.download_button(
+                "📦 Toutes les zones (.geojson)",
+                data=all_geo,
+                file_name="Projet_Isoko_Toutes_Zones_Copernicus.geojson",
+                mime="application/geo+json",
+                key="dl_geo_all",
+                use_container_width=True,
+                help="Télécharge toutes les parcelles + alertes à glisser-déposer d'un coup dans Copernicus Browser.",
+            )
 
+    st.info(
+        "💡 **Astuce Copernicus Browser :** Le portail européen ne permet pas d'afficher un pin via un simple lien URL. "
+        "Pour voir la **zone circonscrite exacte** sur l'image satellite, cliquez sur **📐 Zone circonscrite (.geojson)** "
+        "puis **glissez-déposez le fichier directement sur la carte Copernicus** (ou utilisez l'icône pentagone ⬠ en haut à droite)."
+    )
     chk1, chk2 = st.columns(2)
     show_radar = chk1.checkbox("🛰️ Afficher la couche d'alertes Radar Sentinel-1 RADD (périphérie)", value=True)
     show_overlap = chk2.checkbox("🚫 Afficher l'exemple de chevauchement bloqué (contrôle Shapely)", value=True)
@@ -2874,7 +2977,7 @@ elif page == "governance":
     c_exp1.download_button(
         label="📊 Télécharger le Rapport d'Audit Complet — 9 Onglets (.xlsx)",
         data=excel_audit_bytes,
-        file_name=f"Projet_Isoko_Modele_Audit_v3_3_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v3_4_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         use_container_width=True,
@@ -2882,7 +2985,7 @@ elif page == "governance":
     c_exp2.download_button(
         label="📋 Télécharger le Tableau Synthétique des Activités (.xlsx)",
         data=excel_act_bytes,
-        file_name=f"Projet_Isoko_Tableau_Activites_v3_3_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Tableau_Activites_v3_4_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
