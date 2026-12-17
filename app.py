@@ -21,13 +21,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.2)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v3.3)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v9"
+DATA_VERSION = "v10"
 
 # ==============================================================================
 # DONNÉES DE RÉFÉRENCE (CONCESSION 5220 - ISOKO)
@@ -406,23 +406,25 @@ DEMO_OVERLAP_CONFLICT = {
 DEMO_RADAR_ALERTS = [
     {
         "ID Alerte": "RADD-2026-114",
-        "Zone": "Périphérie Nord (Axe Bindja)",
-        "Latitude": -3.4180,
-        "Longitude": 19.5950,
+        "Zone": "Terre Ferme Nord (Forêt Sud-Bindja)",
+        "Latitude": -3.4650,
+        "Longitude": 19.6050,
         "Date Détection": "2026-11-14",
         "Surface Perturbée (ha)": 0.45,
         "Confiance": "Haute (Sentinel-1 Radar)",
-        "Action Terrain": "Patrouille communautaire dépêchée — coupe makala stoppée en bordure.",
+        "Problème Détecté": "Ouverture illégale de canopée (coupe de bois pour charbon/makala) détectée par radar en forêt dense, hors zone autorisée.",
+        "Action Terrain": "Patrouille communautaire dépêchée — coupe makala stoppée avant extension vers les blocs PSE.",
     },
     {
         "ID Alerte": "RADD-2026-119",
-        "Zone": "Périphérie Sud (Axe Yuki)",
-        "Latitude": -3.9620,
-        "Longitude": 19.4550,
+        "Zone": "Terre Ferme Sud (Plateau Est-Yuki)",
+        "Latitude": -3.9320,
+        "Longitude": 19.5350,
         "Date Détection": "2026-11-28",
         "Surface Perturbée (ha)": 0.30,
-        "Confiance": "Moyenne (Sentinel-1 Radar)",
-        "Action Terrain": "Vérification en cours — sensibilisation brûlis agricole.",
+        "Confiance": "Haute (Sentinel-1 Radar)",
+        "Problème Détecté": "Défrichement sur brûlis agricole détecté en lisière forestière (risque de feu vers les parcelles agroforestières).",
+        "Action Terrain": "Vérification terrain en cours — sensibilisation agricole et rappel des règles sans brûlis.",
     },
 ]
 
@@ -924,7 +926,7 @@ def gmaps_link(lat, lon):
     return f"https://www.google.com/maps?q={lat},{lon}"
 
 
-def sentinel_link(lat, lon, zoom=14):
+def sentinel_link(lat, lon, zoom=15):
     if lat is None or lon is None:
         return ""
     return f"https://browser.dataspace.copernicus.eu/?zoom={zoom}&lat={lat}&lng={lon}"
@@ -1684,7 +1686,7 @@ MENU_ITEMS = [
 
 with st.sidebar:
     st.title("🌳 Projet Isoko Modèle")
-    st.caption("Concession 5220 — MRV & PSE (v3.2)")
+    st.caption("Concession 5220 — MRV & PSE (v3.3)")
     st.markdown("---")
     st.markdown("**Navigation** *(survolez un menu pour l'aide)*")
 
@@ -1923,7 +1925,8 @@ elif page == "map":
         with target_col:
             with st.container(border=True):
                 st.markdown(f"**⚠️ {al['ID Alerte']}** — {al['Zone']}")
-                st.caption(f"Surface : {al['Surface Perturbée (ha)']} ha | {al['Date Détection']}")
+                st.caption(f"Surface perturbée : **{al['Surface Perturbée (ha)']} ha** | {al['Date Détection']}")
+                st.caption(f"🔎 *Problème :* {al['Problème Détecté']}")
                 if st.button(f"📍 Localiser {al['ID Alerte']}", key=f"loc_al_{idx}", use_container_width=True):
                     st.session_state.map_center = [al["Latitude"], al["Longitude"]]
                     st.session_state.map_zoom = 14
@@ -1931,7 +1934,7 @@ elif page == "map":
                     st.rerun()
                 st.link_button(
                     "🛰️ Ouvrir Copernicus Sentinel",
-                    sentinel_link(al["Latitude"], al["Longitude"], zoom=14),
+                    sentinel_link(al["Latitude"], al["Longitude"], zoom=15),
                     use_container_width=True,
                 )
 
@@ -2064,24 +2067,36 @@ elif page == "map":
     if show_radar:
         for al in DEMO_RADAR_ALERTS:
             al_map_url = gmaps_link(al["Latitude"], al["Longitude"])
-            al_sat_url = sentinel_link(al["Latitude"], al["Longitude"], zoom=14)
+            al_sat_url = sentinel_link(al["Latitude"], al["Longitude"], zoom=15)
             al_html = (
-                f"<div style='font-family:sans-serif; width:275px;'>"
-                f"<h4 style='margin:0 0 6px 0; color:#D32F2F;'>🛰️ Alerte {al['ID Alerte']}</h4>"
-                f"<b>Zone :</b> {al['Zone']}<br>"
-                f"<b>Capteur :</b> {al['Confiance']}<br>"
-                f"<b>Date :</b> {al['Date Détection']}<br>"
-                f"<b>Surface :</b> {al['Surface Perturbée (ha)']} ha<br>"
-                f"<b>Action :</b> {al['Action Terrain']}<br>"
+                f"<div style='font-family:sans-serif; width:295px;'>"
+                f"<h4 style='margin:0 0 6px 0; color:#D32F2F;'>🛰️ Alerte Radar {al['ID Alerte']}</h4>"
+                f"<b>Zone (Terre ferme) :</b> {al['Zone']}<br>"
+                f"<b>Problème détecté :</b> <span style='color:#B71C1C;'>{al['Problème Détecté']}</span><br>"
+                f"<b>Surface perturbée :</b> {al['Surface Perturbée (ha)']} ha ({al['Date Détection']})<br>"
+                f"<b>Action terrain :</b> {al['Action Terrain']}<br>"
                 f"<hr style='margin:6px 0;'>"
-                f"<a href='{al_map_url}' target='_blank' style='font-size:12px;'>📍 Ouvrir dans Google Maps</a><br>"
-                f"<a href='{al_sat_url}' target='_blank' style='font-size:12px; color:#0D47A1; font-weight:bold;'>🛰️ Inspecter sur Copernicus Sentinel-1/2</a>"
+                f"<a href='{al_map_url}' target='_blank' style='font-size:12px;'>📍 Ouvrir le pin exact sur Google Maps</a><br>"
+                f"<a href='{al_sat_url}' target='_blank' style='font-size:12px; color:#0D47A1; font-weight:bold;'>🛰️ Centrer sur Copernicus Sentinel (point au centre)</a>"
                 f"</div>"
             )
+            # Cercle rouge visible matérialisant le périmètre de la perturbation détectée par radar
+            folium.Circle(
+                location=[al["Latitude"], al["Longitude"]],
+                radius=450,
+                color="#D32F2F",
+                weight=2,
+                dash_array="5, 5",
+                fill=True,
+                fill_color="#FF1744",
+                fill_opacity=0.28,
+                popup=folium.Popup(al_html, max_width=320),
+                tooltip=f"⚠️ Zone perturbée ({al['Surface Perturbée (ha)']} ha) — {al['ID Alerte']}",
+            ).add_to(m)
             folium.Marker(
                 location=[al["Latitude"], al["Longitude"]],
-                popup=folium.Popup(al_html, max_width=300),
-                tooltip=f"🛰️ Alerte Radar RADD : {al['ID Alerte']}",
+                popup=folium.Popup(al_html, max_width=320),
+                tooltip=f"🛰️ Alerte Radar RADD : {al['ID Alerte']} (Terre ferme)",
                 icon=folium.Icon(color="red", icon="exclamation-triangle", prefix="fa"),
             ).add_to(m)
 
@@ -2195,6 +2210,15 @@ elif page == "activities":
             r"AGB_{\text{arbre (kg)}} = 0{,}0673 \times (\rho \cdot DAP^2 \cdot H)^{0{,}976} "
             r"\quad | \quad tCO_2e/\text{ha} = (AGB_{\text{ha}} + 0{,}24 \cdot AGB_{\text{ha}}) \times 0{,}47 \times \frac{44}{12}"
         )
+        st.info(
+            "📘 **Définitions clés (Norme GIEC / Chave et al., 2014) :**\n"
+            "- **AGB (*Above-Ground Biomass* / Biomasse Aérienne) :** Masse sèche totale de toute la partie visible de l'arbre "
+            "au-dessus du sol (tronc, branches, écorce et feuillage), exprimée en **kg/arbre** ou **t/ha**.\n"
+            "- **BGB (*Below-Ground Biomass* / Biomasse Souterraine) :** Masse sèche du système racinaire, estimée à **24% de l'AGB** "
+            "en forêt tropicale humide (ratio GIEC).\n"
+            "- **Conversion en $tCO_2e$ :** Le bois sec contient ~**47%** de carbone pur, multiplié par **44/12 (≈ 3,667)** pour obtenir "
+            "l'équivalent en dioxyde de carbone ($CO_2$)."
+        )
 
         with st.container(border=True):
             cc1, cc2, cc3 = st.columns(3)
@@ -2248,8 +2272,17 @@ elif page == "activities":
             co2_ha_net = round(co2_ha_brut * (1 - buffer_pct / 100.0), 2)
 
             m1, m2, m3, m4 = st.columns(4)
-            m1.metric("AGB / arbre", f"{agb_tree:.2f} kg")
-            m2.metric("Biomasse Aérienne (AGB)", f"{agb_ha:.2f} t/ha", f"+ {bgb_ha:.2f} t/ha racines (BGB)")
+            m1.metric(
+                "AGB / arbre (Biomasse aérienne)",
+                f"{agb_tree:.2f} kg",
+                help="Above-Ground Biomass : masse sèche du tronc, des branches et du feuillage d'un arbre moyen.",
+            )
+            m2.metric(
+                "AGB totale (Biomasse aérienne)",
+                f"{agb_ha:.2f} t/ha",
+                f"+ {bgb_ha:.2f} t/ha racines (BGB)",
+                help="Biomasse sèche aérienne extrapolée à l'hectare selon le taux de survie réel, plus la biomasse racinaire (BGB).",
+            )
             m3.metric("Stock Brut Mesuré", f"{co2_ha_brut:.2f} tCO₂e/ha")
             m4.metric(f"Stock Net (-{buffer_pct}% buffer)", f"{co2_ha_net:.2f} tCO₂e/ha")
 
@@ -2841,7 +2874,7 @@ elif page == "governance":
     c_exp1.download_button(
         label="📊 Télécharger le Rapport d'Audit Complet — 9 Onglets (.xlsx)",
         data=excel_audit_bytes,
-        file_name=f"Projet_Isoko_Modele_Audit_v3_2_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v3_3_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         use_container_width=True,
@@ -2849,7 +2882,7 @@ elif page == "governance":
     c_exp2.download_button(
         label="📋 Télécharger le Tableau Synthétique des Activités (.xlsx)",
         data=excel_act_bytes,
-        file_name=f"Projet_Isoko_Tableau_Activites_v3_2_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Tableau_Activites_v3_3_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
