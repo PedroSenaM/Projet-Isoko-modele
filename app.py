@@ -22,13 +22,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v4.1)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v4.2)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v17_corporate"
+DATA_VERSION = "v18_corporate"
 
 # ==============================================================================
 # THÈME VISUEL 2 : CORPORATE CLAIR + @MEDIA PRINT
@@ -295,7 +295,6 @@ def build_single_geojson(name, geometry_coords, properties=None):
 
 
 def build_all_zones_geojson(inreach_records, radar_alerts, overlap_conflict):
-    # Inclut d'abord le périmètre officiel de la Concession 5220 - Isoko
     features = [
         {
             "type": "Feature",
@@ -536,7 +535,6 @@ def parse_inreach_file(uploaded_file):
 
 
 def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_totals=False, numeric_cols=None, header_notes=None, link_cols=None):
-    """Police taille 12 et colonnes compactes (max 26 caractères avec retour à la ligne automatique)."""
     ws.insert_rows(1, 2)
     max_col = ws.max_column
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col)
@@ -629,7 +627,6 @@ def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_
                 header_val = str(ws.cell(row=header_row, column=col).value or "")
                 c.number_format = '#,##0 "USD"' if ("$" in header_val or "USD" in header_val) else "#,##0"
 
-    # Colonnes compactes (largeur entre 13 et 26) pour éviter des tableaux trop larges
     for col in range(1, max_col + 1):
         col_letter = get_column_letter(col)
         max_len = max((len(str(ws.cell(row=r, column=col).value or "")) for r in range(header_row, ws.max_row + 1) if not str(ws.cell(row=r, column=col).value or "").startswith("=")), default=12)
@@ -710,7 +707,7 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, starlink_logs, 
 # ==============================================================================
 MENU_ITEMS = [
     ("dashboard_pse", "1. 📊 Tableau de Bord & PSE", "Vue bailleur consolidée : 25 000 ha, rémunération directe PSE (ONG + familles), impact tCO₂e et simulateur dynamique par jalons (J0, M+6, M+12)."),
-    ("map", "2. 🗺️ SIG, Satellite & Radar", "Triangulation terrain/satellite : carte Concession 5220, alertes Radar Sentinel-1 RADD, exemple de chevauchement bloqué (Shapely) et exports GeoJSON pour Copernicus/GFW."),
+    ("map", "2. 🗺️ SIG, Satellite & Radar", "Triangulation terrain/satellite : carte Concession 5220, 4 alertes Radar Sentinel-1 RADD, exemple de chevauchement bloqué (Shapely) et exports GeoJSON pour Copernicus/GFW."),
     ("ops_mrv", "3. 🌱 Opérations, Biométrie & Équipes", "Planification 25 000 ha, calculatrice allométrique Chave et al. (Tier 3), transition Makala (AGR), organigramme (48 permanents) et chronogramme 5 ans."),
     ("field", "4. 📸 Collecte Terrain (inReach & EXIF)", "Import de tracés Garmin inReach Mini 3 avec contrôle anti-chevauchement Shapely et upload/galerie de photos Android EXIF."),
     ("starlink_comms", "5. 📡 Starlink & Communications", "Stations relais Starlink solaires, registre cryptographique SHA-256 et hub de messagerie bidirectionnelle Garmin inReach Mini 3."),
@@ -836,20 +833,20 @@ if page == "dashboard_pse":
 
 
 # ==============================================================================
-# MENU 2 : SIG, SATELLITE & RADAR
+# MENU 2 : SIG, SATELLITE & RADAR (4 ALERTES RADD + LIMITES CONCESSION 5220)
 # ==============================================================================
 elif page == "map":
     st.title(
         "Cartographie SIG, Satellite & Radar",
-        help="Croisement indépendant des relevés Garmin inReach Mini 3 + Photos EXIF (transmis via Starlink) avec Sentinel-1 RADD (Radar anti-nuages 10 m) et Sentinel-2 NDVI. Pour afficher les limites exactes de la Concession 5220 dans Global Forest Watch : téléchargez « Limites Concession (.geojson) » puis importez-le dans GFW (onglet ANALYSE → Dessiner ou importer une forme → Importer un fichier).",
+        help="Croisement indépendant des relevés Garmin inReach Mini 3 + Photos EXIF (transmis via Starlink) avec Sentinel-1 RADD (Radar anti-nuages 10 m) et Sentinel-2 NDVI. Pour afficher les limites exactes de la Concession 5220 dans Global Forest Watch : téléchargez « Limites (.geojson) » puis importez-le dans GFW (onglet ANALYSE → Dessiner ou importer une forme → Importer un fichier).",
     )
 
     c_sat1, c_sat2, c_sat3 = st.columns(3)
     c_sat1.metric("Alertes RADD (Blocs validés)", "0 alerte", "Intégrité 100%", help="Blocs contractualisés ayant passé l'audit MRV (0% chevauchement Shapely). « 0 alerte » confirme l'absence de coupe illégale ou brûlis — condition requise pour le Jalon 3.")
-    c_sat2.metric("Alertes RADD (Périphérie)", f"{len(DEMO_RADAR_ALERTS)} alertes", "Patrouilles activées", help="Zones hors parcelles contractualisées. Prouve la détection radar Sentinel-1 en temps réel des pressions (makala Nord, brûlis Sud) pour dépêcher les patrouilles.")
+    c_sat2.metric("Alertes RADD (Périphérie)", f"{len(DEMO_RADAR_ALERTS)} alertes", "Patrouilles activées", help="Zones hors parcelles contractualisées. Prouve la détection radar Sentinel-1 en temps réel des pressions (Nord, Sud, Est, Ouest) pour dépêcher les patrouilles.")
     c_sat3.metric("NDVI Moyen Sentinel-2", "0,71", "+0,04 vs T0", help="Formule NDVI = (PIR − Rouge) / (PIR + Rouge). Forêt dense : 0,80–0,86 ; plantation jeune : 0,55–0,65 (An 1) vers 0,75–0,80 (Ans 3–5).")
 
-   st.markdown("**⚠️ Alertes Radar Sentinel-1 RADD (Périphérie)**")
+    st.markdown("**⚠️ Alertes Radar Sentinel-1 RADD (Périphérie)**")
     alert_cols = st.columns(len(DEMO_RADAR_ALERTS))
     for idx, al in enumerate(DEMO_RADAR_ALERTS):
         with alert_cols[idx]:
@@ -892,8 +889,9 @@ elif page == "map":
             g2.link_button("🌲 GFW", gfw_link(-3.68, 19.58, zoom=10), use_container_width=True, help="Ouvre Global Forest Watch centré sur Isoko.")
             g3.download_button("📐 Limites", data=build_single_geojson("Concession 5220 - Isoko", latlon_poly_to_geojson_coords(CONCESSION_OUTLINE), {"name": "Concession 5220 - Isoko", "surface_ha": 211283}), file_name="Limites_Concession_5220_Isoko.geojson", mime="application/geo+json", key="dl_geo_concession", use_container_width=True, help="Périmètre officiel de la Concession 5220.")
             g4.download_button("📦 Tout", data=build_all_zones_geojson(st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT), file_name="Isoko_Concession_et_Zones.geojson", mime="application/geo+json", key="dl_geo_all", use_container_width=True, help="Limites 5220 + parcelles inReach + 4 alertes Radar RADD.")
+
     chk1, chk2 = st.columns(2)
-    show_radar = chk1.checkbox("🛰️ Couche Alertes Radar Sentinel-1 RADD", value=True, help="Affiche ou masque les cercles d'alertes radar Sentinel-1 en périphérie.")
+    show_radar = chk1.checkbox("🛰️ Couche Alertes Radar Sentinel-1 RADD", value=True, help="Affiche ou masque les 4 cercles d'alertes radar Sentinel-1 en périphérie.")
     show_overlap = chk2.checkbox("🚫 Exemple Chevauchement Bloqué (Shapely)", value=True, help="Affiche ou masque le polygone de démonstration rejeté par Shapely.")
 
     m = folium.Map(location=st.session_state.map_center, zoom_start=st.session_state.map_zoom, tiles=None)
@@ -924,7 +922,7 @@ elif page == "map":
         for al in DEMO_RADAR_ALERTS:
             al_html = f"<div style='font-family:sans-serif; width:280px;'><h4 style='color:#D32F2F; margin:0;'>🛰️ {al['ID Alerte']}</h4><b>Zone :</b> {al['Zone']}<br><b>Problème :</b> {al['Problème Détecté']}<br><b>Action :</b> {al['Action Terrain']}</div>"
             folium.Circle(location=[al["Latitude"], al["Longitude"]], radius=450, color="#D32F2F", weight=2, dash_array="5, 5", fill=True, fill_color="#FF1744", fill_opacity=0.28, popup=folium.Popup(al_html, max_width=300)).add_to(m)
-            folium.Marker(location=[al["Latitude"], al["Longitude"]], popup=folium.Popup(al_html, max_width=300), icon=folium.Icon(color="red", icon="exclamation-triangle", prefix="fa")).add_to(m)
+            folium.Marker(location=[al["Latitude"], al["Longitude"]], popup=folium.Popup(al_html, max_width=300), tooltip=f"⚠️ {al['ID Alerte']} ({al['Surface Perturbée (ha)']} ha)", icon=folium.Icon(color="red", icon="exclamation-triangle", prefix="fa")).add_to(m)
 
     for ph in st.session_state.photo_records:
         if ph["Latitude"] is not None and ph["Longitude"] is not None:
@@ -1164,7 +1162,7 @@ elif page == "governance":
     c_exp1.download_button(
         "📊 Rapport d'Audit Complet — 9 Onglets (.xlsx)",
         data=build_excel_export(st.session_state.activities_df, st.session_state.inreach_records, st.session_state.photo_records, st.session_state.biometric_df, st.session_state.starlink_logs, st.session_state.teams_df, horizon_ans, allocation_pse, part_ong, buffer_pct),
-        file_name=f"Projet_Isoko_Modele_Audit_v4_1_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v4_2_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         use_container_width=True,
@@ -1172,7 +1170,7 @@ elif page == "governance":
     c_exp2.download_button(
         "📋 Tableau Synthétique des Activités (.xlsx)",
         data=build_activities_excel(st.session_state.activities_df, taux_realisation, horizon_ans, allocation_pse, part_ong, buffer_pct),
-        file_name=f"Projet_Isoko_Activites_v4_1_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Activites_v4_2_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
