@@ -286,6 +286,13 @@ def latlon_poly_to_geojson_coords(coords):
     ring = [[round(c[1], 6), round(c[0], 6)] for c in coords]
     if ring and ring[0] != ring[-1]:
         ring.append(ring[0])
+    # Garante sentido anti-horário (RFC 7946) exigido pelo Global Forest Watch
+    signed_area = sum(
+        (ring[i + 1][0] - ring[i][0]) * (ring[i + 1][1] + ring[i][1])
+        for i in range(len(ring) - 1)
+    )
+    if signed_area > 0:
+        ring.reverse()
     return [ring]
 
 
