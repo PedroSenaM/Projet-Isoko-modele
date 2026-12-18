@@ -22,13 +22,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v4.2)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v4.3)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v18_corporate"
+DATA_VERSION = "v19_corporate_kml"
 
 # ==============================================================================
 # THÈME VISUEL 2 : CORPORATE CLAIR + @MEDIA PRINT
@@ -256,7 +256,7 @@ GOVERNANCE_DOCS = [
 
 
 # ==============================================================================
-# LIENS EXTERNES & GEOJSON (INCLUANT LIMITES CONCESSION 5220)
+# LIENS EXTERNES & EXPORTS KML (COMPATIBLE GFW, COPERNICUS & GOOGLE EARTH)
 # ==============================================================================
 def gmaps_link(lat, lon):
     return f"https://www.google.com/maps?q={lat},{lon}" if (lat is not None and lon is not None) else ""
@@ -274,31 +274,13 @@ def gfw_link(lat, lon, zoom=13):
     return f"https://www.globalforestwatch.org/map/?map={b64}"
 
 
-def circle_to_geojson_coords(lat, lon, radius_m=450, num_pts=28):
+def circle_to_latlon_coords(lat, lon, radius_m=450, num_pts=28):
     d_lat = radius_m / 111132.954
     d_lon = radius_m / (111320.0 * math.cos(math.radians(lat)))
-    ring = [[round(lon + d_lon * math.cos(2.0 * math.pi * i / num_pts), 6), round(lat + d_lat * math.sin(2.0 * math.pi * i / num_pts), 6)] for i in range(num_pts)]
+    ring = [[round(lat + d_lat * math.sin(2.0 * math.pi * i / num_pts), 6), round(lon + d_lon * math.cos(2.0 * math.pi * i / num_pts), 6)] for i in range(num_pts)]
     ring.append(ring[0])
-    return [ring]
+    return ring
 
-
-def latlon_poly_to_geojson_coords(coords):
-    ring = [[round(c[1], 6), round(c[0], 6)] for c in coords]
-    if ring and ring[0] != ring[-1]:
-        ring.append(ring[0])
-    # Garante sentido anti-horário (RFC 7946) exigido pelo Global Forest Watch
-    signed_area = sum(
-        (ring[i + 1][0] - ring[i][0]) * (ring[i + 1][1] + ring[i][1])
-        for i in range(len(ring) - 1)
-    )
-    if signed_area > 0:
-        ring.reverse()
-    return [ring]
-
-
-def build_single_geojson(name, geometry_coords, properties=None):
-    fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": properties or {"name": name}, "geometry": {"type": "Polygon", "coordinates": geometry_coords}}]}
-    return json.dumps(fc, ensure_ascii=False, indent=2).encode("utf-8")
 
 def build_single_kml(name, coords_latlon):
     ring = list(coords_latlon)
@@ -323,21 +305,22 @@ def build_single_kml(name, coords_latlon):
     return kml.encode("utf-8")
 
 
-def build_all_zones_geojson(inreach_records, radar_alerts, overlap_conflict):
-    features = [
-        {
-            "type": "Feature",
-            "properties": {"name": "Limite Officielle — Concession 5220 Isoko (211 283 ha)", "type": "Concession Forestière"},
-            "geometry": {"type": "Polygon", "coordinates": latlon_poly_to_geojson_coords(CONCESSION_OUTLINE)},
-        }
-    ]
+def build_all_zones_kml(inreach_records, radar_alerts, overlap_conflict):
+    def make_pm(name, coords_latlon):
+        ring = list(coords_latlon)
+        if ring and ring[0] != ring[-1]:
+            ring.append(ring[0])
+        coord_str = " ".join(f"{round(c[1], 6)},{round(c[0], 6)},0" for c in ring)
+        return f"    <Placemark><name>{name}</name><Polygon><outerBoundaryIs><LinearRing><coordinates>{coord_str}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>"
+
+    pms = [make_pm("Limite Officielle — Concession 5220 Isoko (211 283 ha)", CONCESSION_OUTLINE)]
     for rec in inreach_records:
         if rec.get("Coords") and len(rec["Coords"]) >= 3:
-            features.append({"type": "Feature", "properties": {"name": rec["Nom"], "type": rec["Activité"], "surface_ha": rec["Surface (ha)"]}, "geometry": {"type": "Polygon", "coordinates": latlon_poly_to_geojson_coords(rec["Coords"])}})
+            pms.append(make_pm(rec["Nom"], rec["Coords"]))
     for al in radar_alerts:
-        features.append({"type": "Feature", "properties": {"name": f"ALERTE {al['ID Alerte']} - {al['Zone']}", "type": "Alerte Radar RADD"}, "geometry": {"type": "Polygon", "coordinates": circle_to_geojson_coords(al["Latitude"], al["Longitude"], radius_m=450)}})
-    features.append({"type": "Feature", "properties": {"name": overlap_conflict["Nom"], "type": "Chevauchement Bloqué"}, "geometry": {"type": "Polygon", "coordinates": latlon_poly_to_geojson_coords(overlap_conflict["Coords"])}})
-    return json.dumps({"type": "FeatureCollection", "features": features}, ensure_ascii=False, indent=2).encode("utf-8")
+        pms.append(make_pm(f"ALERTE {al['ID Alerte']} - {al['Zone']}", circle_to_latlon_coords(al["Latitude"], al["Longitude"], 450)))
+    pms.append(make_pm(overlap_conflict["Nom"], overlap_conflict["Coords"]))
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n  <Document>\n' + "\n".join(pms) + "\n  </Document>\n</kml>").encode("utf-8")
 
 
 # ==============================================================================
@@ -736,7 +719,7 @@ def build_excel_export(df_act, inreach_list, photo_list, bio_df, starlink_logs, 
 # ==============================================================================
 MENU_ITEMS = [
     ("dashboard_pse", "1. 📊 Tableau de Bord & PSE", "Vue bailleur consolidée : 25 000 ha, rémunération directe PSE (ONG + familles), impact tCO₂e et simulateur dynamique par jalons (J0, M+6, M+12)."),
-    ("map", "2. 🗺️ SIG, Satellite & Radar", "Triangulation terrain/satellite : carte Concession 5220, 4 alertes Radar Sentinel-1 RADD, exemple de chevauchement bloqué (Shapely) et exports GeoJSON pour Copernicus/GFW."),
+    ("map", "2. 🗺️ SIG, Satellite & Radar", "Triangulation terrain/satellite : carte Concession 5220, 4 alertes Radar Sentinel-1 RADD, exemple de chevauchement bloqué (Shapely) et exports KML pour GFW/Copernicus."),
     ("ops_mrv", "3. 🌱 Opérations, Biométrie & Équipes", "Planification 25 000 ha, calculatrice allométrique Chave et al. (Tier 3), transition Makala (AGR), organigramme (48 permanents) et chronogramme 5 ans."),
     ("field", "4. 📸 Collecte Terrain (inReach & EXIF)", "Import de tracés Garmin inReach Mini 3 avec contrôle anti-chevauchement Shapely et upload/galerie de photos Android EXIF."),
     ("starlink_comms", "5. 📡 Starlink & Communications", "Stations relais Starlink solaires, registre cryptographique SHA-256 et hub de messagerie bidirectionnelle Garmin inReach Mini 3."),
@@ -862,12 +845,12 @@ if page == "dashboard_pse":
 
 
 # ==============================================================================
-# MENU 2 : SIG, SATELLITE & RADAR (4 ALERTES RADD + LIMITES CONCESSION 5220)
+# MENU 2 : SIG, SATELLITE & RADAR (4 ALERTES RADD + EXPORTS KML)
 # ==============================================================================
 elif page == "map":
     st.title(
         "Cartographie SIG, Satellite & Radar",
-        help="Croisement indépendant des relevés Garmin inReach Mini 3 + Photos EXIF (transmis via Starlink) avec Sentinel-1 RADD (Radar anti-nuages 10 m) et Sentinel-2 NDVI. Pour afficher les limites exactes de la Concession 5220 dans Global Forest Watch : téléchargez « Limites (.geojson) » puis importez-le dans GFW (onglet ANALYSE → Dessiner ou importer une forme → Importer un fichier).",
+        help="Croisement indépendant des relevés Garmin inReach Mini 3 + Photos EXIF (transmis via Starlink) avec Sentinel-1 RADD (Radar anti-nuages 10 m) et Sentinel-2 NDVI. Pour afficher les limites exactes dans Global Forest Watch : téléchargez le fichier .kml puis importez-le dans GFW (onglet ANALYSE → Dessiner ou importer une forme → Importer un fichier).",
     )
 
     c_sat1, c_sat2, c_sat3 = st.columns(3)
@@ -888,8 +871,8 @@ elif page == "map":
                     st.session_state.map_focus_label = f"Zoom Alerte : {al['ID Alerte']}"
                     st.rerun()
                 st.link_button("🛰️ Copernicus Sentinel", sentinel_link(al["Latitude"], al["Longitude"], zoom=15), use_container_width=True)
-                st.link_button("🌲 Global Forest Watch", gfw_link(al["Latitude"], al["Longitude"], zoom=14), use_container_width=True, help="Dans GFW : onglet ANALYSE → Dessiner ou importer une forme → Importer le fichier .geojson ci-dessous.")
-                st.download_button("📐 Zone (.geojson)", data=build_single_geojson(al["ID Alerte"], circle_to_geojson_coords(al["Latitude"], al["Longitude"], 450), {"name": al["ID Alerte"]}), file_name=f"{al['ID Alerte']}.geojson", mime="application/geo+json", key=f"dl_geo_al_{idx}", use_container_width=True, help="Téléchargez ce .geojson puis importez-le dans Copernicus (icône pentagone ⬠ → Upload) ou Global Forest Watch (Analyse → Upload).")
+                st.link_button("🌲 Global Forest Watch", gfw_link(al["Latitude"], al["Longitude"], zoom=14), use_container_width=True, help="Dans GFW : onglet ANALYSE → Dessiner ou importer une forme → Importer le fichier .kml ci-dessous.")
+                st.download_button("📐 Zone (.kml)", data=build_single_kml(al["ID Alerte"], circle_to_latlon_coords(al["Latitude"], al["Longitude"], 450)), file_name=f"{al['ID Alerte']}.kml", mime="application/vnd.google-earth.kml+xml", key=f"dl_kml_al_{idx}", use_container_width=True, help="Format KML compatible Global Forest Watch, Copernicus et Google Earth.")
 
     _, _, ov_pct = check_polygon_overlap(DEMO_OVERLAP_CONFLICT["Coords"], st.session_state.inreach_records)
     ca_ov, ca_glob = st.columns(2)
@@ -905,27 +888,19 @@ elif page == "map":
                 st.rerun()
             b2.link_button("🛰️ Sentinel", sentinel_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=14), use_container_width=True)
             b3.link_button("🌲 GFW", gfw_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=13), use_container_width=True)
-            b4.download_button("📐 .geojson", data=build_single_geojson(DEMO_OVERLAP_CONFLICT["Nom"], latlon_poly_to_geojson_coords(DEMO_OVERLAP_CONFLICT["Coords"])), file_name="Conflit_Shapely.geojson", mime="application/geo+json", key="dl_geo_ov", use_container_width=True)
+            b4.download_button("📐 .kml", data=build_single_kml(DEMO_OVERLAP_CONFLICT["Nom"], DEMO_OVERLAP_CONFLICT["Coords"]), file_name="Conflit_Shapely.kml", mime="application/vnd.google-earth.kml+xml", key="dl_kml_ov", use_container_width=True, help="Polygone en conflit au format KML (compatible GFW & Google Earth).")
 
     with ca_glob:
         with st.container(border=True):
-            st.markdown("**🌍 Concession 5220 — Vue Globale & Exports GeoJSON**", help="Pour afficher les limites de la Concession 5220 sur Global Forest Watch : 1) Téléchargez « Limites » ou « Tout ». 2) Ouvrez GFW. 3) Cliquez sur ANALYSE → Dessiner ou importer une forme → Importer le fichier.")
+            st.markdown("**🌍 Concession 5220 — Vue Globale & Exports KML**", help="Pour afficher les limites de la Concession 5220 sur Global Forest Watch : 1) Téléchargez « Limites (.kml) » ou « Tout (.kml) ». 2) Ouvrez GFW. 3) Cliquez sur ANALYSE → Dessiner ou importer une forme → Importer le fichier.")
             st.caption("Périmètre officiel : 211 283 ha (Mai-Ndombe)")
             g1, g2, g3, g4 = st.columns(4)
             if g1.button("🔄 Vue globale", key="reset_map_view", use_container_width=True):
                 st.session_state.map_center, st.session_state.map_zoom, st.session_state.map_focus_label = [-3.68, 19.58], 9, "Vue globale — Concession 5220"
                 st.rerun()
             g2.link_button("🌲 GFW", gfw_link(-3.68, 19.58, zoom=10), use_container_width=True, help="Ouvre Global Forest Watch centré sur Isoko.")
-            g3.download_button(
-    "📐 Limites (.kml)",
-    data=build_single_kml("Concession 5220 - Isoko", CONCESSION_OUTLINE),
-    file_name="Limites_Concession_5220_Isoko.kml",
-    mime="application/vnd.google-earth.kml+xml",
-    key="dl_kml_concession",
-    use_container_width=True,
-    help="Périmètre officiel de la Concession 5220 au format KML (compatible Global Forest Watch & Google Earth).",
-)
-            g4.download_button("📦 Tout", data=build_all_zones_geojson(st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT), file_name="Isoko_Concession_et_Zones.geojson", mime="application/geo+json", key="dl_geo_all", use_container_width=True, help="Limites 5220 + parcelles inReach + 4 alertes Radar RADD.")
+            g3.download_button("📐 Limites (.kml)", data=build_single_kml("Concession 5220 - Isoko", CONCESSION_OUTLINE), file_name="Limites_Concession_5220_Isoko.kml", mime="application/vnd.google-earth.kml+xml", key="dl_kml_concession", use_container_width=True, help="Périmètre officiel de la Concession 5220 au format KML.")
+            g4.download_button("📦 Tout (.kml)", data=build_all_zones_kml(st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT), file_name="Isoko_Concession_et_Zones.kml", mime="application/vnd.google-earth.kml+xml", key="dl_kml_all", use_container_width=True, help="Limites 5220 + parcelles inReach + 4 alertes Radar RADD au format KML.")
 
     chk1, chk2 = st.columns(2)
     show_radar = chk1.checkbox("🛰️ Couche Alertes Radar Sentinel-1 RADD", value=True, help="Affiche ou masque les 4 cercles d'alertes radar Sentinel-1 en périphérie.")
@@ -1199,7 +1174,7 @@ elif page == "governance":
     c_exp1.download_button(
         "📊 Rapport d'Audit Complet — 9 Onglets (.xlsx)",
         data=build_excel_export(st.session_state.activities_df, st.session_state.inreach_records, st.session_state.photo_records, st.session_state.biometric_df, st.session_state.starlink_logs, st.session_state.teams_df, horizon_ans, allocation_pse, part_ong, buffer_pct),
-        file_name=f"Projet_Isoko_Modele_Audit_v4_2_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v4_3_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         use_container_width=True,
@@ -1207,7 +1182,7 @@ elif page == "governance":
     c_exp2.download_button(
         "📋 Tableau Synthétique des Activités (.xlsx)",
         data=build_activities_excel(st.session_state.activities_df, taux_realisation, horizon_ans, allocation_pse, part_ong, buffer_pct),
-        file_name=f"Projet_Isoko_Activites_v4_2_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Activites_v4_3_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
