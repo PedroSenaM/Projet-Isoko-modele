@@ -22,13 +22,13 @@ from streamlit_folium import st_folium
 # CONFIGURATION DE LA PAGE
 # ==============================================================================
 st.set_page_config(
-    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v4.0)",
+    page_title="Projet Isoko Modèle — MRV & PSE Concession 5220 (v4.1)",
     page_icon="🌳",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-DATA_VERSION = "v16_corporate"
+DATA_VERSION = "v17_corporate"
 
 # ==============================================================================
 # THÈME VISUEL 2 : CORPORATE CLAIR + @MEDIA PRINT
@@ -51,10 +51,11 @@ st.markdown(
         background-color: #F8F9FA;
         border: 1px solid #E5E7EB;
         border-radius: 8px;
-        padding: 12px 16px;
+        padding: 12px 14px;
     }
     [data-testid="stMetricValue"] {
         color: #0F4C81;
+        font-size: 1.5rem !important;
     }
     @media print {
         [data-testid="stSidebar"],
@@ -253,7 +254,7 @@ GOVERNANCE_DOCS = [
 
 
 # ==============================================================================
-# LIENS EXTERNES & GEOJSON
+# LIENS EXTERNES & GEOJSON (INCLUANT LIMITES CONCESSION 5220)
 # ==============================================================================
 def gmaps_link(lat, lon):
     return f"https://www.google.com/maps?q={lat},{lon}" if (lat is not None and lon is not None) else ""
@@ -292,7 +293,14 @@ def build_single_geojson(name, geometry_coords, properties=None):
 
 
 def build_all_zones_geojson(inreach_records, radar_alerts, overlap_conflict):
-    features = []
+    # Inclut d'abord le périmètre officiel de la Concession 5220 - Isoko
+    features = [
+        {
+            "type": "Feature",
+            "properties": {"name": "Limite Officielle — Concession 5220 Isoko (211 283 ha)", "type": "Concession Forestière"},
+            "geometry": {"type": "Polygon", "coordinates": latlon_poly_to_geojson_coords(CONCESSION_OUTLINE)},
+        }
+    ]
     for rec in inreach_records:
         if rec.get("Coords") and len(rec["Coords"]) >= 3:
             features.append({"type": "Feature", "properties": {"name": rec["Nom"], "type": rec["Activité"], "surface_ha": rec["Surface (ha)"]}, "geometry": {"type": "Polygon", "coordinates": latlon_poly_to_geojson_coords(rec["Coords"])}})
@@ -454,7 +462,7 @@ init_session()
 
 
 # ==============================================================================
-# UTILITAIRES EXIF, INREACH, SURFACE & EXCEL
+# UTILITAIRES EXIF, INREACH, SURFACE & EXCEL (POLICE 12, COLONNES COMPACTES)
 # ==============================================================================
 def _convert_to_degrees(value):
     return float(value[0]) + (float(value[1]) / 60.0) + (float(value[2]) / 3600.0)
@@ -526,6 +534,7 @@ def parse_inreach_file(uploaded_file):
 
 
 def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_totals=False, numeric_cols=None, header_notes=None, link_cols=None):
+    """Police taille 12 et colonnes compactes (max 26 caractères avec retour à la ligne automatique)."""
     ws.insert_rows(1, 2)
     max_col = ws.max_column
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col)
@@ -537,7 +546,7 @@ def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_
         t_comment = Comment(title_note, "Projet Isoko Modèle")
         t_comment.width, t_comment.height = 420, 120
         title_cell.comment = t_comment
-    ws.row_dimensions[1].height = 34
+    ws.row_dimensions[1].height = 38
     ws.row_dimensions[2].height = 8
 
     header_fill = PatternFill(start_color=header_color, end_color=header_color, fill_type="solid")
@@ -547,13 +556,13 @@ def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_
     border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
     header_row = 3
-    ws.row_dimensions[header_row].height = 34
+    ws.row_dimensions[header_row].height = 42
     link_col_map = {}
 
     for col in range(1, max_col + 1):
         cell = ws.cell(row=header_row, column=col)
         h_text = str(cell.value or "")
-        cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+        cell.font = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = border
@@ -572,7 +581,7 @@ def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_
         max_lines = 1
         for col in range(1, max_col + 1):
             cell = ws.cell(row=row, column=col)
-            cell.font = Font(name="Calibri", size=10, color="1F2937")
+            cell.font = Font(name="Calibri", size=12, color="1F2937")
             cell.border = border
             if row % 2 == 0:
                 cell.fill = zebra_fill
@@ -581,7 +590,7 @@ def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_
                 url = str(cell.value)
                 cell.value = link_col_map[col]
                 cell.hyperlink = url
-                cell.font = Font(name="Calibri", size=10, color="0563C1", underline="single")
+                cell.font = Font(name="Calibri", size=12, color="0563C1", underline="single")
             elif isinstance(cell.value, (int, float)):
                 header_val = str(ws.cell(row=header_row, column=col).value or "")
                 if "USD" in header_val or "$" in header_val:
@@ -596,15 +605,15 @@ def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_
                     cell.number_format = "#,##0"
             else:
                 text_len = len(str(cell.value or ""))
-                if text_len > 42:
-                    max_lines = max(max_lines, math.ceil(text_len / 40))
-        ws.row_dimensions[row].height = max(28, min(max_lines * 16 + 10, 88))
+                if text_len > 22:
+                    max_lines = max(max_lines, math.ceil(text_len / 22))
+        ws.row_dimensions[row].height = max(30, min(max_lines * 18 + 12, 115))
 
     if add_totals and numeric_cols:
         tot_row = data_end_row + 1
-        ws.row_dimensions[tot_row].height = 28
+        ws.row_dimensions[tot_row].height = 32
         tot_lbl = ws.cell(row=tot_row, column=1, value="TOTAL")
-        tot_lbl.font = Font(name="Calibri", size=11, bold=True)
+        tot_lbl.font = Font(name="Calibri", size=12, bold=True)
         tot_lbl.alignment = Alignment(horizontal="center", vertical="center")
         for col in range(1, max_col + 1):
             c = ws.cell(row=tot_row, column=col)
@@ -614,14 +623,15 @@ def style_worksheet(ws, title_text, title_note=None, header_color="0F4C81", add_
             if col in numeric_cols:
                 col_letter = get_column_letter(col)
                 c.value = f"=SUM({col_letter}{header_row+1}:{col_letter}{data_end_row})"
-                c.font = Font(name="Calibri", size=11, bold=True)
+                c.font = Font(name="Calibri", size=12, bold=True)
                 header_val = str(ws.cell(row=header_row, column=col).value or "")
                 c.number_format = '#,##0 "USD"' if ("$" in header_val or "USD" in header_val) else "#,##0"
 
+    # Colonnes compactes (largeur entre 13 et 26) pour éviter des tableaux trop larges
     for col in range(1, max_col + 1):
         col_letter = get_column_letter(col)
         max_len = max((len(str(ws.cell(row=r, column=col).value or "")) for r in range(header_row, ws.max_row + 1) if not str(ws.cell(row=r, column=col).value or "").startswith("=")), default=12)
-        ws.column_dimensions[col_letter].width = min(max(max_len + 5, 16), 44)
+        ws.column_dimensions[col_letter].width = min(max(max_len + 3, 13), 26)
     ws.freeze_panes = f"A{header_row + 1}"
 
 
@@ -718,12 +728,12 @@ with st.sidebar:
 
     st.markdown("---")
     st.subheader("⚙️ Paramètres PSE & Climat", help="Ajustez ces paramètres pour recalculer dynamiquement les surfaces, les tonnes de CO₂e et les enveloppes PSE sur toute la plateforme.")
-    taux_realisation = st.slider("Taux de réalisation (%)", 10, 100, 100, step=5, help="Pourcentage d'atteinte de la cible des 25 000 ha.")
-    allocation_pse = st.slider("Allocation PSE (USD / ha)", 50, 500, 150, step=10, help="Rémunération directe versée aux communautés (ONG + familles) par hectare vérifié.")
-    part_ong = st.slider("Part ONG (%)", 0, 100, 67, help="Ventilation cible : 2/3 ONG locales, 1/3 groupements familiaux.")
+    taux_realisation = st.slider("Taux de réalisation (%)", 10, 100, 100, step=5, help="Pourcentage d'atteinte de la cible des 25 000 ha. Formule : Surface Simulée = Surface Cible × (Taux / 100).")
+    allocation_pse = st.slider("Allocation PSE (USD / ha)", 50, 500, 150, step=10, help="Rémunération directe versée aux communautés (ONG + familles) par hectare vérifié. Formule : PSE = Surface × Allocation.")
+    part_ong = st.slider("Part ONG (%)", 0, 100, 67, help="Ventilation cible : 2/3 ONG locales, 1/3 groupements familiaux. Part Familles = 100% − Part ONG.")
     st.caption(f"ONG : **{part_ong}%** | Familles : **{100 - part_ong}%**")
-    buffer_pct = st.slider("Buffer Risque Climatique (%)", 10, 30, 20, step=5, help="Réserve de sécurité standard (15–20%) appliquée aux volumes physiques tCO₂e.")
-    horizon_ans = st.slider("Horizon climatique (ans)", 1, 20, 10, help="Durée de suivi des tonnes de CO₂e séquestrées ou évitées.")
+    buffer_pct = st.slider("Buffer Risque Climatique (%)", 10, 30, 20, step=5, help="Réserve de sécurité standard (15–20%) appliquée aux volumes physiques tCO₂e. Formule : CO₂ Net = CO₂ Brut × (1 − Buffer/100).")
+    horizon_ans = st.slider("Horizon climatique (ans)", 1, 20, 10, help="Durée de suivi des tonnes de CO₂e séquestrées ou évitées. Formule : Cumul = CO₂ Net Annuel × Horizon.")
 
     st.markdown("---")
     if st.button("🔄 Réinitialiser la démo", use_container_width=True):
@@ -771,15 +781,15 @@ if page == "dashboard_pse":
 
     with tab_dash:
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Superficie Simulée", f"{total_simule:,.0f} ha".replace(",", " "), f"{total_valide:,.0f} ha validés terrain".replace(",", " "), help="Surface totale sous contrôle anti-chevauchement Shapely (0% double comptage).")
-        c2.metric("Rémunération PSE", f"{pse_total_simule:,.0f} USD".replace(",", " "), f"{pse_total_valide:,.0f} USD engagés".replace(",", " "), help="Enveloppe financière directe versée aux ONG locales et groupements familiaux.")
-        c3.metric(f"Impact Climatique ({horizon_ans} ans)", f"{total_co2_net_cumul:,.0f} tCO₂e".replace(",", " "), f"-{buffer_pct}% buffer ({total_buffer_cumul:,.0f} t)".replace(",", " "), help="Volumes nets de CO₂e séquestrés ou évités après déduction du buffer de risque climatique.")
-        c4.metric("Coût-Efficacité PSE", f"{cout_par_tco2:.2f} USD / tCO₂e", f"Base : {allocation_pse} USD / ha", help="Ratio coût PSE par tonne de CO₂e nette vérifiée.")
+        c1.metric("Superficie Simulée", f"{total_simule:,.0f} ha".replace(",", " "), f"{total_valide:,.0f} ha validés".replace(",", " "), help="Formule : ∑(Surface Cible × Taux de réalisation %). Contrôle anti-chevauchement Shapely (0% double comptage).")
+        c2.metric("Rémunération PSE", f"{pse_total_simule:,.0f} USD".replace(",", " "), f"{pse_total_valide:,.0f} USD engagés".replace(",", " "), help="Formule : Surface Simulée (ha) × Allocation PSE (USD/ha). Enveloppe directe versée aux ONG et familles.")
+        c3.metric(f"Impact Climat ({horizon_ans} ans)", f"{total_co2_net_cumul:,.0f} tCO₂e".replace(",", " "), f"-{buffer_pct}% buffer".replace(",", " "), help="Formule : ∑(Surface × Facteur CO₂) × (1 − Buffer%) × Horizon (ans).")
+        c4.metric("Coût-Efficacité PSE", f"{cout_par_tco2:.2f} USD/t", f"Base : {allocation_pse} USD/ha", help="Formule : Rémunération PSE Totale (USD) / Impact Climatique Net Cumulé (tCO₂e).")
 
         p1, p2, p3 = st.columns(3)
-        p1.metric(f"Part ONG Locales ({part_ong}%)", f"{pse_ong_simule:,.0f} USD".replace(",", " "), f"{pse_total_valide * (part_ong / 100.0):,.0f} USD validés".replace(",", " "))
-        p2.metric(f"Part Familles ({100 - part_ong}%)", f"{pse_fam_simule:,.0f} USD".replace(",", " "), f"{pse_total_valide * ((100 - part_ong) / 100.0):,.0f} USD validés".replace(",", " "))
-        p3.metric("Arbres & Plants Mobilisés", f"{total_arbres:,.0f}".replace(",", " "), "Survie moy. : 91,5%")
+        p1.metric(f"Part ONG Locales ({part_ong}%)", f"{pse_ong_simule:,.0f} USD".replace(",", " "), f"{pse_total_valide * (part_ong / 100.0):,.0f} USD validés".replace(",", " "), help="Formule : Rémunération PSE Totale × (Part ONG % / 100).")
+        p2.metric(f"Part Familles ({100 - part_ong}%)", f"{pse_fam_simule:,.0f} USD".replace(",", " "), f"{pse_total_valide * ((100 - part_ong) / 100.0):,.0f} USD validés".replace(",", " "), help="Formule : Rémunération PSE Totale × ((100 − Part ONG %) / 100).")
+        p3.metric("Arbres & Plants Mobilisés", f"{total_arbres:,.0f}".replace(",", " "), "Survie moy. : 91,5%", help="Formule : ∑(Surface Simulée (ha) × Densité cible d'arbres/ha).")
 
         col_g1, col_g2 = st.columns(2)
         with col_g1:
@@ -804,15 +814,15 @@ if page == "dashboard_pse":
     with tab_pse:
         st.subheader(
             "Simulateur de Décaissement Conditionnel par Jalons",
-            help="Mécanisme de rémunération directe des populations locales conditionné aux preuves MRV vérifiées (Garmin inReach Mini 3, Photos EXIF transmises via Starlink, Allométrie et Satellite). Ajustez les tranches (Total = 100%).",
+            help="Formule par jalon : Montant = Enveloppe PSE Active × (Part Jalon % / 100). Décaissement conditionné aux preuves MRV vérifiées (Garmin inReach Mini 3, Photos EXIF Starlink, Allométrie et Satellite).",
         )
         cj1, cj2, cj3 = st.columns(3)
         pct_j1 = cj1.slider("Jalon 1 — Délimitation & Plantation J0 (%)", 10, 60, 30, step=5, help="Part versée au démarrage après délimitation GPS Garmin inReach Mini 3 (0% chevauchement) et dépôt du titre coutumier.")
         pct_j2 = cj2.slider("Jalon 2 — Reprise & Entretien M+6 (%)", 10, 90 - pct_j1, min(30, 90 - pct_j1), step=5, help="Part libérée à 6 mois après réception des photos Android EXIF via Starlink prouvant un taux de survie > 80%.")
         pct_j3 = 100 - pct_j1 - pct_j2
-        cj3.metric("Jalon 3 — Consolidation M+12", f"{pct_j3}%", "Solde automatique", help="Part finale garantie uniquement après validation satellitaire (0 alerte Radar Sentinel-1 RADD) et allométrie Chave et al.")
+        cj3.metric("Jalon 3 — Consolidation M+12", f"{pct_j3}%", "Solde automatique", help="Formule : 100% − Jalon 1% − Jalon 2%. Part finale garantie uniquement après validation satellitaire (0 alerte RADD) et allométrie Chave et al.")
 
-        mode_pse = st.radio("Base de calcul :", [f"Cible globale simulée ({total_simule:,.0f} ha)".replace(",", " "), f"Surfaces validées terrain ({total_valide:,.0f} ha)".replace(",", " ")], horizontal=True)
+        mode_pse = st.radio("Base de calcul :", [f"Cible globale simulée ({total_simule:,.0f} ha)".replace(",", " "), f"Surfaces validées terrain ({total_valide:,.0f} ha)".replace(",", " ")], horizontal=True, help="Choisissez si le tableau simule l'enveloppe totale ou uniquement les hectares déjà validés sur le terrain.")
         enveloppe_active = pse_total_simule if "Cible" in mode_pse else pse_total_valide
 
         pse_rows = [
@@ -829,21 +839,21 @@ if page == "dashboard_pse":
 elif page == "map":
     st.title(
         "Cartographie SIG, Satellite & Radar",
-        help="Croisement indépendant des relevés Garmin inReach Mini 3 + Photos EXIF (transmis via Starlink) avec Sentinel-1 RADD (Radar anti-nuages 10 m) et Sentinel-2 NDVI. La combinaison Terrain + Satellite garantit une preuve auditable à 100% dès la première année.",
+        help="Croisement indépendant des relevés Garmin inReach Mini 3 + Photos EXIF (transmis via Starlink) avec Sentinel-1 RADD (Radar anti-nuages 10 m) et Sentinel-2 NDVI. Pour afficher les limites exactes de la Concession 5220 dans Global Forest Watch : téléchargez « Limites Concession (.geojson) » puis importez-le dans GFW (onglet ANALYSE → Dessiner ou importer une forme → Importer un fichier).",
     )
 
     c_sat1, c_sat2, c_sat3 = st.columns(3)
     c_sat1.metric("Alertes RADD (Blocs validés)", "0 alerte", "Intégrité 100%", help="Blocs contractualisés ayant passé l'audit MRV (0% chevauchement Shapely). « 0 alerte » confirme l'absence de coupe illégale ou brûlis — condition requise pour le Jalon 3.")
     c_sat2.metric("Alertes RADD (Périphérie)", f"{len(DEMO_RADAR_ALERTS)} alertes", "Patrouilles activées", help="Zones hors parcelles contractualisées. Prouve la détection radar Sentinel-1 en temps réel des pressions (makala Nord, brûlis Sud) pour dépêcher les patrouilles.")
-    c_sat3.metric("NDVI Moyen Sentinel-2", "0,71", "+0,04 vs T0", help="Indice de végétation (0 à 1). Forêt dense : 0,80–0,86 ; plantation jeune : 0,55–0,65 (An 1) vers 0,75–0,80 (Ans 3–5).")
+    c_sat3.metric("NDVI Moyen Sentinel-2", "0,71", "+0,04 vs T0", help="Formule NDVI = (PIR − Rouge) / (PIR + Rouge). Forêt dense : 0,80–0,86 ; plantation jeune : 0,55–0,65 (An 1) vers 0,75–0,80 (Ans 3–5).")
 
-    ca1, ca2, ca3, ca4 = st.columns([2, 2, 2, 1.5])
+    ca1, ca2, ca3, ca4 = st.columns([2, 2, 2, 1.8])
     for idx, al in enumerate(DEMO_RADAR_ALERTS):
         with (ca1 if idx == 0 else ca2):
             with st.container(border=True):
                 st.markdown(f"**⚠️ {al['ID Alerte']}** — {al['Zone']}", help=f"Problème : {al['Problème Détecté']} | Action : {al['Action Terrain']}")
                 st.caption(f"{al['Surface Perturbée (ha)']} ha | {al['Date Détection']}")
-                if st.button(f"📍 Localiser", key=f"loc_al_{idx}", use_container_width=True):
+                if st.button("📍 Localiser", key=f"loc_al_{idx}", use_container_width=True):
                     st.session_state.map_center = [al["Latitude"], al["Longitude"]]
                     st.session_state.map_zoom = 14
                     st.session_state.map_focus_label = f"Zoom Alerte : {al['ID Alerte']}"
@@ -855,7 +865,7 @@ elif page == "map":
     _, _, ov_pct = check_polygon_overlap(DEMO_OVERLAP_CONFLICT["Coords"], st.session_state.inreach_records)
     with ca3:
         with st.container(border=True):
-            st.markdown("**🚫 Conflit Shapely (Démo)**", help=DEMO_OVERLAP_CONFLICT["Motif"])
+            st.markdown("**🚫 Conflit Shapely (Démo)**", help=f"{DEMO_OVERLAP_CONFLICT['Motif']} Formule : Chevauchement % = (Aire Intersection / Aire Nouveau Polygone) × 100.")
             st.caption(f"Chevauchement : **{ov_pct}%** (PSE bloqué)")
             if st.button("📍 Localiser conflit", key="loc_overlap", use_container_width=True):
                 st.session_state.map_center = [DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"]]
@@ -868,17 +878,17 @@ elif page == "map":
 
     with ca4:
         with st.container(border=True):
-            st.markdown("**🌍 Vue Globale**")
-            st.caption("Concession 5220")
-            if st.button("🔄 Réinitialiser", key="reset_map_view", use_container_width=True):
+            st.markdown("**🌍 Concession 5220**", help="Pour afficher les limites de la Concession 5220 sur Global Forest Watch : 1) Téléchargez « Limites 5220 (.geojson) » ou « Tout (.geojson) ». 2) Ouvrez GFW (Isoko). 3) Cliquez sur ANALYSE → Dessiner ou importer une forme → Importer le fichier.")
+            if st.button("🔄 Réinitialiser vue", key="reset_map_view", use_container_width=True):
                 st.session_state.map_center, st.session_state.map_zoom, st.session_state.map_focus_label = [-3.68, 19.58], 9, "Vue globale — Concession 5220"
                 st.rerun()
-            st.link_button("🌲 GFW (Isoko)", gfw_link(-3.68, 19.58, zoom=10), use_container_width=True)
-            st.download_button("📦 Tout (.geojson)", data=build_all_zones_geojson(st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT), file_name="Isoko_Toutes_Zones.geojson", mime="application/geo+json", key="dl_geo_all", use_container_width=True)
+            st.link_button("🌲 GFW (Isoko)", gfw_link(-3.68, 19.58, zoom=10), use_container_width=True, help="Ouvre Global Forest Watch centré sur Isoko. Importez le fichier « Limites 5220 (.geojson) » via l'onglet ANALYSE pour afficher le périmètre exact.")
+            st.download_button("📐 Limites 5220 (.geojson)", data=build_single_geojson("Concession 5220 - Isoko", latlon_poly_to_geojson_coords(CONCESSION_OUTLINE), {"name": "Concession 5220 - Isoko", "surface_ha": 211283}), file_name="Limites_Concession_5220_Isoko.geojson", mime="application/geo+json", key="dl_geo_concession", use_container_width=True, help="Périmètre officiel de la Concession 5220 (211 283 ha) prêt à importer dans Global Forest Watch ou Copernicus.")
+            st.download_button("📦 Tout (.geojson)", data=build_all_zones_geojson(st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT), file_name="Isoko_Concession_et_Zones.geojson", mime="application/geo+json", key="dl_geo_all", use_container_width=True, help="Inclut les limites officielles de la Concession 5220 + toutes les parcelles inReach + les alertes Radar RADD.")
 
     chk1, chk2 = st.columns(2)
-    show_radar = chk1.checkbox("🛰️ Couche Alertes Radar Sentinel-1 RADD", value=True)
-    show_overlap = chk2.checkbox("🚫 Exemple Chevauchement Bloqué (Shapely)", value=True)
+    show_radar = chk1.checkbox("🛰️ Couche Alertes Radar Sentinel-1 RADD", value=True, help="Affiche ou masque les cercles d'alertes radar Sentinel-1 en périphérie.")
+    show_overlap = chk2.checkbox("🚫 Exemple Chevauchement Bloqué (Shapely)", value=True, help="Affiche ou masque le polygone de démonstration rejeté par Shapely.")
 
     m = folium.Map(location=st.session_state.map_center, zoom_start=st.session_state.map_zoom, tiles=None)
     folium.TileLayer(tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", attr="Esri Satellite", name="Vue Satellite (Esri)").add_to(m)
@@ -946,24 +956,24 @@ elif page == "ops_mrv":
     with tab_bio:
         st.subheader(
             "Calculatrice Allométrique — Chave et al. (2014)",
-            help="AGB (Biomasse Aérienne) = 0,0673 × (ρ · DAP² · H)^0,976. BGB (Racines) = 24% de l'AGB (ratio GIEC). Conversion carbone : (AGB + BGB) × 0,47 × (44/12).",
+            help="Équation pantropicale IPCC Tier 3 :\n• AGB_arbre (kg) = 0,0673 × (ρ × DAP² × H)^0,976\n• AGB_ha (t/ha) = (AGB_arbre × Densité × Survie%) / 1000\n• BGB_ha (t/ha) = 0,24 × AGB_ha (racines)\n• Stock Brut (tCO₂e/ha) = (AGB_ha + BGB_ha) × 0,47 × (44/12)\n• Stock Net = Stock Brut × (1 − Buffer%).",
         )
         with st.container(border=True):
             cc1, cc2, cc3 = st.columns(3)
-            espece_sim = cc1.selectbox("Essence mesurée", list(SPECIES_WOOD_DENSITY.keys()), help="Sélectionne la densité basale ρ (Global Wood Density Database).")
-            rho_sim = cc2.number_input("Densité bois ρ (g/cm³)", 0.15, 1.10, float(SPECIES_WOOD_DENSITY[espece_sim]), 0.02)
-            dap_sim = cc3.number_input("DAP moyen à 1,30 m (cm)", 1.0, 150.0, 10.0, 0.5)
+            espece_sim = cc1.selectbox("Essence mesurée", list(SPECIES_WOOD_DENSITY.keys()), help="Sélectionne automatiquement la densité basale du bois ρ (Global Wood Density Database).")
+            rho_sim = cc2.number_input("Densité bois ρ (g/cm³)", 0.15, 1.10, float(SPECIES_WOOD_DENSITY[espece_sim]), 0.02, help="Masse volumique anhydre du bois sec (g/cm³). Plus le bois est dense, plus la biomasse stockée par m³ est élevée.")
+            dap_sim = cc3.number_input("DAP moyen à 1,30 m (cm)", 1.0, 150.0, 10.0, 0.5, help="Diamètre à Hauteur de Poitrine (1,30 m du sol) mesuré au ruban dendrométrique en centimètres.")
             cc4, cc5, cc6 = st.columns(3)
-            h_sim = cc4.number_input("Hauteur totale H (m)", 0.5, 50.0, 8.0, 0.5)
-            dens_sim = cc5.number_input("Densité (arbres / ha)", 10, 2500, 1100, 50)
-            surv_sim = cc6.slider("Taux de survie (%)", 20, 100, 91, 1)
+            h_sim = cc4.number_input("Hauteur totale H (m)", 0.5, 50.0, 8.0, 0.5, help="Hauteur totale moyenne des arbres mesurée au clinomètre ou télémètre laser (en mètres).")
+            dens_sim = cc5.number_input("Densité (arbres / ha)", 10, 2500, 1100, 50, help="Nombre initial de plants mis en terre par hectare (ex. : 1 100 pour bois-énergie, 250 pour agroforesterie).")
+            surv_sim = cc6.slider("Taux de survie (%)", 20, 100, 91, 1, help="Pourcentage d'arbres vivants constaté lors de l'inventaire terrain (M+6 ou M+12). Conditionne le déblocage du Jalon 2 (> 80%) et ajuste le nombre réel d'arbres vivants/ha dans le calcul de biomasse.")
 
             agb_tree, agb_ha, bgb_ha, co2_ha_brut = compute_chave_allometry(rho_sim, dap_sim, h_sim, dens_sim, surv_sim)
             m1, m2, m3, m4 = st.columns(4)
-            m1.metric("AGB / arbre", f"{agb_tree:.2f} kg", help="Biomasse aérienne sèche d'un arbre moyen.")
-            m2.metric("AGB totale", f"{agb_ha:.2f} t/ha", f"+ {bgb_ha:.2f} t/ha BGB", help="Biomasse aérienne + racinaire (24%) extrapolée à l'hectare.")
-            m3.metric("Stock Brut Mesuré", f"{co2_ha_brut:.2f} tCO₂e/ha")
-            m4.metric(f"Stock Net (-{buffer_pct}%)", f"{round(co2_ha_brut * (1 - buffer_pct / 100.0), 2):.2f} tCO₂e/ha")
+            m1.metric("AGB / arbre", f"{agb_tree:.2f} kg", help="Above-Ground Biomass (Biomasse Aérienne par arbre). Formule : 0,0673 × (ρ × DAP² × H)^0,976.")
+            m2.metric("AGB totale", f"{agb_ha:.2f} t/ha", f"+ {bgb_ha:.2f} t/ha BGB", help="Formule AGB_ha = (AGB_arbre × Densité × Survie%) / 1000. BGB (racines) = 0,24 × AGB_ha.")
+            m3.metric("Stock Brut", f"{co2_ha_brut:.2f} tCO₂e/ha", help="Formule : (AGB_ha + BGB_ha) × 0,47 × (44 / 12). 0,47 = fraction carbone du bois sec ; 44/12 = conversion C vers CO₂.")
+            m4.metric(f"Stock Net (-{buffer_pct}%)", f"{round(co2_ha_brut * (1 - buffer_pct / 100.0), 2):.2f} tCO₂e/ha", help=f"Formule : Stock Brut × (1 − {buffer_pct}/100). Volume net retenu après réserve de risque climatique.")
 
         edited_bio = st.data_editor(st.session_state.biometric_df, use_container_width=True, num_rows="fixed", disabled=["Code Parcelle", "Activité", "Zone", "Opérateur (ONG / Famille)", "Espèce principale"])
         if st.button("💾 Recalculer les stocks (Chave et al.)", type="primary"):
@@ -985,10 +995,10 @@ elif page == "ops_mrv":
     with tab_teams:
         df_t = st.session_state.teams_df
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Permanents Totaux", f"{int(df_t['Effectif'].sum())} agents")
-        k2.metric("Implémentation", f"{int(df_t[df_t['Pôle'].str.contains('Implémentation')]['Effectif'].sum())} agents")
+        k1.metric("Permanents Totaux", f"{int(df_t['Effectif'].sum())} agents", help="Total des agents permanents déployés sur la Concession 5220 (Nord & Sud).")
+        k2.metric("Implémentation", f"{int(df_t[df_t['Pôle'].str.contains('Implémentation')]['Effectif'].sum())} agents", help="Équipes techniques chargées des pépinières, plantations, agroforesterie et patrouilles.")
         k3.metric("Contrôle MRV", f"{int(df_t[df_t['Pôle'].str.contains('Contrôle')]['Effectif'].sum())} agents", help="Ségrégation stricte : l'équipe MRV ne participe jamais à la plantation et audite de manière indépendante.")
-        k4.metric("Opérateurs Locaux", "250 – 400", "ONG (2/3) & Familles (1/3)")
+        k4.metric("Opérateurs Locaux", "250 – 400", "ONG (2/3) & Familles (1/3)", help="Main-d'œuvre communautaire rémunérée directement via les jalons PSE.")
 
         df_time = pd.DataFrame(TIMELINE_PHASES)
         fig_gantt = px.timeline(df_time, x_start="Début", x_end="Fin", y="Phase", color="Objectif Surfaces", title="Chronogramme Pluriannuel (2026–2030)", color_discrete_sequence=px.colors.qualitative.Set2)
@@ -996,7 +1006,7 @@ elif page == "ops_mrv":
         fig_gantt.update_layout(height=320, yaxis_title="")
         st.plotly_chart(fig_gantt, use_container_width=True)
 
-        st.subheader("Ségrégation des Fonctions (Audit Bailleur)")
+        st.subheader("Ségrégation des Fonctions (Audit Bailleur)", help="Matrice garantissant qu'aucun agent d'implémentation ne valide ses propres parcelles.")
         st.dataframe(pd.DataFrame(SEGREGATION_MATRIX), use_container_width=True, hide_index=True)
         with st.expander("📋 Tableau détaillé des 48 postes (Modifiable)"):
             edited_teams = st.data_editor(st.session_state.teams_df, use_container_width=True, num_rows="fixed", disabled=["Pôle", "Fonction", "Affectation", "Mission Principale"])
@@ -1011,18 +1021,18 @@ elif page == "ops_mrv":
 elif page == "field":
     st.title(
         "Collecte Terrain & Contrôle Anti-Fraude",
-        help="Import de tracés Garmin inReach Mini 3 avec contrôle mathématique anti-chevauchement (Shapely) et enregistrement automatique dans le journal Starlink (SHA-256). Galerie de preuves photographiques Android avec extraction GPS EXIF.",
+        help="Import de tracés Garmin inReach Mini 3 avec contrôle mathématique anti-chevauchement (Shapely) et enregistrement automatique dans le journal Starlink (SHA-256). Formule surface : méthode du lacet (Shoelace) projetée en mètres. Galerie de preuves photographiques Android avec extraction GPS EXIF.",
     )
     tab_inreach, tab_photos = st.tabs(["📡 Import Garmin inReach Mini 3 (Shapely)", "📱 Photos Android (EXIF)"])
 
     with tab_inreach:
         col1, col2 = st.columns(2)
-        nom_parcelle = col1.text_input("Nom de la parcelle", "Nouvelle Parcelle Isoko")
-        act_choice = col2.selectbox("Activité PAY4FOREST", list(ACTIVITY_STYLES.keys()))
-        zone_choice = col1.selectbox("Zone", ["Nord concession", "Sud concession", "Centre concession"])
-        op_parcelle = col2.text_input("Opérateur (ONG / Famille)", "ONG Forêt Verte Oshwe")
+        nom_parcelle = col1.text_input("Nom de la parcelle", "Nouvelle Parcelle Isoko", help="Identifiant unique du bloc ou de la pépinière.")
+        act_choice = col2.selectbox("Activité PAY4FOREST", list(ACTIVITY_STYLES.keys()), help="Catégorie d'activité déterminant la couleur sur la carte et le facteur CO₂.")
+        zone_choice = col1.selectbox("Zone", ["Nord concession", "Sud concession", "Centre concession"], help="Secteur géographique d'affectation (détermine le Hub Starlink de rattachement).")
+        op_parcelle = col2.text_input("Opérateur (ONG / Famille)", "ONG Forêt Verte Oshwe", help="Entité bénéficiaire du paiement PSE.")
         desc_parcelle = st.text_input("Description terrain", "Périmètre relevé au Garmin inReach Mini 3.")
-        inreach_file = st.file_uploader("Fichier Garmin inReach (.gpx, .kml, .csv)", type=["gpx", "kml", "csv"])
+        inreach_file = st.file_uploader("Fichier Garmin inReach (.gpx, .kml, .csv)", type=["gpx", "kml", "csv"], help="Exportez le tracé depuis Garmin Explore au format GPX, KML ou CSV.")
 
         if inreach_file is not None:
             coords = parse_inreach_file(inreach_file)
@@ -1050,7 +1060,7 @@ elif page == "field":
         p_op = c_p2.text_input("Opérateur", "ONG Forêt Verte Oshwe")
         p_esp = c_p1.text_input("Espèce & Hauteur", "Acacia auriculiformis (H: 45 cm)")
         p_comment = c_p2.text_input("Observation", "Plantation conforme au protocole.")
-        photo_file = st.file_uploader("Photo originale Android (.jpg / .jpeg)", type=["jpg", "jpeg"])
+        photo_file = st.file_uploader("Photo originale Android (.jpg / .jpeg)", type=["jpg", "jpeg"], help="La photo originale conserve les métadonnées EXIF (GPS + Date/Heure + Modèle d'appareil) vérifiées automatiquement.")
 
         if photo_file is not None:
             img_bytes = photo_file.getvalue()
@@ -1105,7 +1115,15 @@ elif page == "starlink_comms":
         st.dataframe(pd.DataFrame(st.session_state.starlink_logs), use_container_width=True, hide_index=True)
 
     with tab_chat:
-        canal = st.selectbox("Canal opérateur (Garmin inReach Mini 3)", list(st.session_state.chats.keys()), help="Autonomie continue assurée par power banks 20 000 mAh et stations photovoltaïques.")
+        with st.expander("📘 Procédure technique : Comment connecter les Garmin inReach Mini 3 au Chat ?"):
+            st.markdown(
+                "1. **Compte Garmin Explore Professional :** Activez un forfait satellitaire Iridium pour chaque **Garmin inReach Mini 3** et associez son numéro **IMEI** unique à son équipe (ex. : *Implémentation Nord #01*, *Audit MRV Sud #02*).\n"
+                "2. **Activation de l'API IPC (InReach Portal Connect) :** Dans le portail Garmin Professional, générez les identifiants API (envoi *Outbound*) et renseignez l'URL de réception (*Webhook Inbound*) du portail Isoko.\n"
+                "3. **Base → Terrain :** Lorsque vous envoyez un message ci-dessous, le portail transmet la requête par HTTPS à l'API Garmin, qui l'achemine via la constellation satellitaire **Iridium** directement sur l'écran du Garmin inReach Mini 3 sélectionné.\n"
+                "4. **Terrain → Base :** Lorsque l'équipe répond depuis la forêt sur son Garmin, le message transite par Iridium → Garmin Explore → Webhook, et s'affiche automatiquement dans le canal de l'opérateur avec horodatage UTC."
+            )
+
+        canal = st.selectbox("Canal opérateur (Garmin inReach Mini 3)", list(st.session_state.chats.keys()), help="Sélectionnez le terminal Garmin inReach Mini 3 ciblé. Autonomie continue assurée par power banks 20 000 mAh et stations photovoltaïques.")
         for msg in st.session_state.chats[canal]:
             with st.chat_message("assistant" if msg["sender"] == "Terrain" else "user"):
                 st.write(f"**{msg['sender']} ({msg['time']}) :** {msg['msg']}")
@@ -1121,11 +1139,11 @@ elif page == "starlink_comms":
 elif page == "governance":
     st.title(
         "Gouvernance, Coffre-Fort & Exports Audit",
-        help="Suivi des prérequis sociaux et fonciers (§7.1–§7.4), consultation des pièces justificatives (CLIP, titres coutumiers) et génération des rapports Excel formatés pour les bailleurs.",
+        help="Suivi des prérequis sociaux et fonciers (§7.1–§7.4), consultation des pièces justificatives (CLIP, titres coutumiers) et génération des rapports Excel formatés (police 12, colonnes compactes) pour les bailleurs.",
     )
     st.dataframe(pd.DataFrame(GOVERNANCE_DATA), use_container_width=True, hide_index=True)
 
-    st.subheader("🔐 Coffre-Fort Documentaire")
+    st.subheader("🔐 Coffre-Fort Documentaire", help="Archive centralisée des pièces justificatives exigées par les bailleurs (CLIP signé, titres coutumiers, PV de cartographie).")
     for doc in st.session_state.gov_docs:
         with st.expander(f"📄 {doc['Référence']} — {doc['Titre du Document']} ({doc['Statut']})"):
             st.code(doc["Contenu_Resume"], language="text")
@@ -1135,12 +1153,12 @@ elif page == "governance":
     if new_doc is not None:
         st.success(f"Document **{new_doc.name}** chargé dans la session.")
 
-    st.subheader("📤 Exports Excel Formatés")
+    st.subheader("📤 Exports Excel Formatés (Police 12, Colonnes Compactes)")
     c_exp1, c_exp2 = st.columns(2)
     c_exp1.download_button(
         "📊 Rapport d'Audit Complet — 9 Onglets (.xlsx)",
         data=build_excel_export(st.session_state.activities_df, st.session_state.inreach_records, st.session_state.photo_records, st.session_state.biometric_df, st.session_state.starlink_logs, st.session_state.teams_df, horizon_ans, allocation_pse, part_ong, buffer_pct),
-        file_name=f"Projet_Isoko_Modele_Audit_v4_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Modele_Audit_v4_1_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         type="primary",
         use_container_width=True,
@@ -1148,7 +1166,7 @@ elif page == "governance":
     c_exp2.download_button(
         "📋 Tableau Synthétique des Activités (.xlsx)",
         data=build_activities_excel(st.session_state.activities_df, taux_realisation, horizon_ans, allocation_pse, part_ong, buffer_pct),
-        file_name=f"Projet_Isoko_Activites_v4_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"Projet_Isoko_Activites_v4_1_{datetime.now().strftime('%Y%m%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
