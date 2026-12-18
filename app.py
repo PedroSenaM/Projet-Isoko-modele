@@ -300,6 +300,28 @@ def build_single_geojson(name, geometry_coords, properties=None):
     fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": properties or {"name": name}, "geometry": {"type": "Polygon", "coordinates": geometry_coords}}]}
     return json.dumps(fc, ensure_ascii=False, indent=2).encode("utf-8")
 
+def build_single_kml(name, coords_latlon):
+    ring = list(coords_latlon)
+    if ring and ring[0] != ring[-1]:
+        ring.append(ring[0])
+    coord_str = " ".join(f"{round(c[1], 6)},{round(c[0], 6)},0" for c in ring)
+    kml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Placemark>
+      <name>{name}</name>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>{coord_str}</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+  </Document>
+</kml>"""
+    return kml.encode("utf-8")
+
 
 def build_all_zones_geojson(inreach_records, radar_alerts, overlap_conflict):
     features = [
@@ -894,7 +916,15 @@ elif page == "map":
                 st.session_state.map_center, st.session_state.map_zoom, st.session_state.map_focus_label = [-3.68, 19.58], 9, "Vue globale — Concession 5220"
                 st.rerun()
             g2.link_button("🌲 GFW", gfw_link(-3.68, 19.58, zoom=10), use_container_width=True, help="Ouvre Global Forest Watch centré sur Isoko.")
-            g3.download_button("📐 Limites", data=build_single_geojson("Concession 5220 - Isoko", latlon_poly_to_geojson_coords(CONCESSION_OUTLINE), {"name": "Concession 5220 - Isoko", "surface_ha": 211283}), file_name="Limites_Concession_5220_Isoko.geojson", mime="application/geo+json", key="dl_geo_concession", use_container_width=True, help="Périmètre officiel de la Concession 5220.")
+            g3.download_button(
+    "📐 Limites (.kml)",
+    data=build_single_kml("Concession 5220 - Isoko", CONCESSION_OUTLINE),
+    file_name="Limites_Concession_5220_Isoko.kml",
+    mime="application/vnd.google-earth.kml+xml",
+    key="dl_kml_concession",
+    use_container_width=True,
+    help="Périmètre officiel de la Concession 5220 au format KML (compatible Global Forest Watch & Google Earth).",
+)
             g4.download_button("📦 Tout", data=build_all_zones_geojson(st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT), file_name="Isoko_Concession_et_Zones.geojson", mime="application/geo+json", key="dl_geo_all", use_container_width=True, help="Limites 5220 + parcelles inReach + 4 alertes Radar RADD.")
 
     chk1, chk2 = st.columns(2)
