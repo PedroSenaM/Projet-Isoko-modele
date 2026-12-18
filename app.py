@@ -169,6 +169,8 @@ DEMO_OVERLAP_CONFLICT = {
 DEMO_RADAR_ALERTS = [
     {"ID Alerte": "RADD-2026-114", "Zone": "Terre Ferme Nord (Forêt Sud-Bindja)", "Latitude": -3.4650, "Longitude": 19.6050, "Date Détection": "2026-11-14", "Surface Perturbée (ha)": 0.45, "Confiance": "Haute (Sentinel-1 Radar)", "Problème Détecté": "Ouverture illégale de canopée (coupe de bois pour charbon/makala) détectée par radar en forêt dense, hors zone autorisée.", "Action Terrain": "Patrouille communautaire dépêchée — coupe makala stoppée avant extension vers les blocs PSE."},
     {"ID Alerte": "RADD-2026-119", "Zone": "Terre Ferme Sud (Plateau Est-Yuki)", "Latitude": -3.9320, "Longitude": 19.5350, "Date Détection": "2026-11-28", "Surface Perturbée (ha)": 0.30, "Confiance": "Haute (Sentinel-1 Radar)", "Problème Détecté": "Défrichement sur brûlis agricole détecté en lisière forestière (risque de feu vers les parcelles agroforestières).", "Action Terrain": "Vérification terrain en cours — sensibilisation agricole et rappel des règles sans brûlis."},
+    {"ID Alerte": "RADD-2026-123", "Zone": "Terre Ferme Est (Lisière Est-Nongenzale)", "Latitude": -3.5600, "Longitude": 19.7750, "Date Détection": "2026-12-05", "Surface Perturbée (ha)": 0.62, "Confiance": "Haute (Sentinel-1 Radar)", "Problème Détecté": "Sciage artisanal illégal détecté sous couvert nuageux en périphérie Est de la concession.", "Action Terrain": "Équipe écogardes Nord mobilisée avec Garmin inReach Mini 3 pour constat géolocalisé."},
+    {"ID Alerte": "RADD-2026-127", "Zone": "Terre Ferme Ouest (Périphérie Axe Oshwe)", "Latitude": -3.7400, "Longitude": 19.4550, "Date Détection": "2026-12-12", "Surface Perturbée (ha)": 0.38, "Confiance": "Haute (Sentinel-1 Radar)", "Problème Détecté": "Ouverture de piste et abattage isolé détectés par radar Sentinel-1 en bordure Ouest.", "Action Terrain": "Patrouille préventive planifiée — sécurisation de la zone tampon vers le massif central."},
 ]
 
 DEFAULT_BIOMETRIC_TRACKING = [
@@ -847,9 +849,10 @@ elif page == "map":
     c_sat2.metric("Alertes RADD (Périphérie)", f"{len(DEMO_RADAR_ALERTS)} alertes", "Patrouilles activées", help="Zones hors parcelles contractualisées. Prouve la détection radar Sentinel-1 en temps réel des pressions (makala Nord, brûlis Sud) pour dépêcher les patrouilles.")
     c_sat3.metric("NDVI Moyen Sentinel-2", "0,71", "+0,04 vs T0", help="Formule NDVI = (PIR − Rouge) / (PIR + Rouge). Forêt dense : 0,80–0,86 ; plantation jeune : 0,55–0,65 (An 1) vers 0,75–0,80 (Ans 3–5).")
 
-    ca1, ca2, ca3, ca4 = st.columns([2, 2, 2, 1.8])
+   st.markdown("**⚠️ Alertes Radar Sentinel-1 RADD (Périphérie)**")
+    alert_cols = st.columns(len(DEMO_RADAR_ALERTS))
     for idx, al in enumerate(DEMO_RADAR_ALERTS):
-        with (ca1 if idx == 0 else ca2):
+        with alert_cols[idx]:
             with st.container(border=True):
                 st.markdown(f"**⚠️ {al['ID Alerte']}** — {al['Zone']}", help=f"Problème : {al['Problème Détecté']} | Action : {al['Action Terrain']}")
                 st.caption(f"{al['Surface Perturbée (ha)']} ha | {al['Date Détection']}")
@@ -863,29 +866,32 @@ elif page == "map":
                 st.download_button("📐 Zone (.geojson)", data=build_single_geojson(al["ID Alerte"], circle_to_geojson_coords(al["Latitude"], al["Longitude"], 450), {"name": al["ID Alerte"]}), file_name=f"{al['ID Alerte']}.geojson", mime="application/geo+json", key=f"dl_geo_al_{idx}", use_container_width=True, help="Téléchargez ce .geojson puis importez-le dans Copernicus (icône pentagone ⬠ → Upload) ou Global Forest Watch (Analyse → Upload).")
 
     _, _, ov_pct = check_polygon_overlap(DEMO_OVERLAP_CONFLICT["Coords"], st.session_state.inreach_records)
-    with ca3:
+    ca_ov, ca_glob = st.columns(2)
+    with ca_ov:
         with st.container(border=True):
             st.markdown("**🚫 Conflit Shapely (Démo)**", help=f"{DEMO_OVERLAP_CONFLICT['Motif']} Formule : Chevauchement % = (Aire Intersection / Aire Nouveau Polygone) × 100.")
             st.caption(f"Chevauchement : **{ov_pct}%** (PSE bloqué)")
-            if st.button("📍 Localiser conflit", key="loc_overlap", use_container_width=True):
+            b1, b2, b3, b4 = st.columns(4)
+            if b1.button("📍 Localiser", key="loc_overlap", use_container_width=True):
                 st.session_state.map_center = [DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"]]
                 st.session_state.map_zoom = 13
                 st.session_state.map_focus_label = f"Zoom Conflit Shapely ({ov_pct}%)"
                 st.rerun()
-            st.link_button("🛰️ Copernicus Sentinel", sentinel_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=14), use_container_width=True)
-            st.link_button("🌲 Global Forest Watch", gfw_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=13), use_container_width=True)
-            st.download_button("📐 Zone (.geojson)", data=build_single_geojson(DEMO_OVERLAP_CONFLICT["Nom"], latlon_poly_to_geojson_coords(DEMO_OVERLAP_CONFLICT["Coords"])), file_name="Conflit_Shapely.geojson", mime="application/geo+json", key="dl_geo_ov", use_container_width=True)
+            b2.link_button("🛰️ Sentinel", sentinel_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=14), use_container_width=True)
+            b3.link_button("🌲 GFW", gfw_link(DEMO_OVERLAP_CONFLICT["Latitude"], DEMO_OVERLAP_CONFLICT["Longitude"], zoom=13), use_container_width=True)
+            b4.download_button("📐 .geojson", data=build_single_geojson(DEMO_OVERLAP_CONFLICT["Nom"], latlon_poly_to_geojson_coords(DEMO_OVERLAP_CONFLICT["Coords"])), file_name="Conflit_Shapely.geojson", mime="application/geo+json", key="dl_geo_ov", use_container_width=True)
 
-    with ca4:
+    with ca_glob:
         with st.container(border=True):
-            st.markdown("**🌍 Concession 5220**", help="Pour afficher les limites de la Concession 5220 sur Global Forest Watch : 1) Téléchargez « Limites 5220 (.geojson) » ou « Tout (.geojson) ». 2) Ouvrez GFW (Isoko). 3) Cliquez sur ANALYSE → Dessiner ou importer une forme → Importer le fichier.")
-            if st.button("🔄 Réinitialiser vue", key="reset_map_view", use_container_width=True):
+            st.markdown("**🌍 Concession 5220 — Vue Globale & Exports GeoJSON**", help="Pour afficher les limites de la Concession 5220 sur Global Forest Watch : 1) Téléchargez « Limites » ou « Tout ». 2) Ouvrez GFW. 3) Cliquez sur ANALYSE → Dessiner ou importer une forme → Importer le fichier.")
+            st.caption("Périmètre officiel : 211 283 ha (Mai-Ndombe)")
+            g1, g2, g3, g4 = st.columns(4)
+            if g1.button("🔄 Vue globale", key="reset_map_view", use_container_width=True):
                 st.session_state.map_center, st.session_state.map_zoom, st.session_state.map_focus_label = [-3.68, 19.58], 9, "Vue globale — Concession 5220"
                 st.rerun()
-            st.link_button("🌲 GFW (Isoko)", gfw_link(-3.68, 19.58, zoom=10), use_container_width=True, help="Ouvre Global Forest Watch centré sur Isoko. Importez le fichier « Limites 5220 (.geojson) » via l'onglet ANALYSE pour afficher le périmètre exact.")
-            st.download_button("📐 Limites 5220 (.geojson)", data=build_single_geojson("Concession 5220 - Isoko", latlon_poly_to_geojson_coords(CONCESSION_OUTLINE), {"name": "Concession 5220 - Isoko", "surface_ha": 211283}), file_name="Limites_Concession_5220_Isoko.geojson", mime="application/geo+json", key="dl_geo_concession", use_container_width=True, help="Périmètre officiel de la Concession 5220 (211 283 ha) prêt à importer dans Global Forest Watch ou Copernicus.")
-            st.download_button("📦 Tout (.geojson)", data=build_all_zones_geojson(st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT), file_name="Isoko_Concession_et_Zones.geojson", mime="application/geo+json", key="dl_geo_all", use_container_width=True, help="Inclut les limites officielles de la Concession 5220 + toutes les parcelles inReach + les alertes Radar RADD.")
-
+            g2.link_button("🌲 GFW", gfw_link(-3.68, 19.58, zoom=10), use_container_width=True, help="Ouvre Global Forest Watch centré sur Isoko.")
+            g3.download_button("📐 Limites", data=build_single_geojson("Concession 5220 - Isoko", latlon_poly_to_geojson_coords(CONCESSION_OUTLINE), {"name": "Concession 5220 - Isoko", "surface_ha": 211283}), file_name="Limites_Concession_5220_Isoko.geojson", mime="application/geo+json", key="dl_geo_concession", use_container_width=True, help="Périmètre officiel de la Concession 5220.")
+            g4.download_button("📦 Tout", data=build_all_zones_geojson(st.session_state.inreach_records, DEMO_RADAR_ALERTS, DEMO_OVERLAP_CONFLICT), file_name="Isoko_Concession_et_Zones.geojson", mime="application/geo+json", key="dl_geo_all", use_container_width=True, help="Limites 5220 + parcelles inReach + 4 alertes Radar RADD.")
     chk1, chk2 = st.columns(2)
     show_radar = chk1.checkbox("🛰️ Couche Alertes Radar Sentinel-1 RADD", value=True, help="Affiche ou masque les cercles d'alertes radar Sentinel-1 en périphérie.")
     show_overlap = chk2.checkbox("🚫 Exemple Chevauchement Bloqué (Shapely)", value=True, help="Affiche ou masque le polygone de démonstration rejeté par Shapely.")
